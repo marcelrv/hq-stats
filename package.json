@@ -60,7 +60,7 @@
     "@astrojs/starlight": "^0.43.1",
     "astro": "^7.4.11",
     "chart.js": "^4.6.1",
-    "oxfmt": "^0.78.0",
+    "oxfmt": "^0.80.0",
     "oxlint": "^1.75.0",
     "oxlint-tsgolint": "^7.0.2001"
   },
