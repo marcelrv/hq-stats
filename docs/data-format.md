@@ -39,6 +39,8 @@ aggregate turns them into series.
           "files": { "<asset name>": 87 }, // lifetime downloads per file: the file's totals plus `live`
           "total": 130,
           "live": 7, // downloads since the file was written (below)
+          // from 0.6.0, when the file has a `daily`: its last 366 days, with `live` spread from `updated` to the read
+          "daily": { "2026-11-22": { "<asset name>": 5 } },
         },
       },
       "health": {
@@ -99,13 +101,16 @@ upload. `hq-stats collect` reads it for every tag of a `release_stats` artefact.
     "all": 123,
     "files": { "some_region_currents.grb2": 80, "other_region_currents.grb2": 43 }, // lifetime, only ever goes up
   },
-  "daily": { "2026-11-22": { "some_region_currents.grb2": 5 } }, // optional; hq-stats doesn't read it
+  "daily": { "2026-11-22": { "some_region_currents.grb2": 5 } }, // optional: downloads per day and file
   "assets": { "some_region_currents.grb2": { "id": 123456, "count": 3 } }, // each asset's id and count when written
 }
 ```
 
 - `totals.files` is what hq-stats uses: each file's downloads over all its uploads, **including** the
   `assets[name].count` of the asset live when the file was written.
+- `daily` (optional, from 0.6.0) gives each file's downloads per day, so the product page's periods per file (the
+  last 365, 30 and 7 days and the last day) are right from the first read, including downloads from before
+  hq-stats read the release. Without it they come from the difference between hq-stats' own reads.
 - `assets` lets hq-stats add the downloads since the file was written. Uploading replaces the assets just after,
   so most have new ids: an asset whose id isn't in `assets` adds its whole `download_count` (under its own name),
   and one whose id is (not replaced since) adds its `download_count` minus `count` (under the name recorded).
@@ -118,6 +123,12 @@ upload. `hq-stats collect` reads it for every tag of a `release_stats` artefact.
   does this in stdlib Python with the `gh` CLI, run by the workflow just before `gh release upload --clobber`.
 
 In `stats.json` the tags' totals are summed into one `releases` channel, turned into daily figures like GHCR's.
+
+Each tag also has an entry in its component's `releaseFiles` (an empty list without `release_stats`): `latest` is
+the latest read, and each file has its lifetime `downloads` and `last1` … `last365`, the downloads in the 1, 7, 30
+and 365 days up to `latest`. With a `daily` in the latest read they come from it, so even the first read has them,
+and `since` is its first day. Without one they come from the difference between reads: null with a single read,
+and `since` is the first read. A period longer than the history counts what is known.
 
 ## Aggregate: `stats.json`
 
@@ -161,6 +172,7 @@ Written by `hq-stats build`. What the pages show, and the interface for your own
 | `pageViews`, `topPages`, `website`, `analytics` | the product's website, if it has one (as in Website below)                                                                                                                                                              |
 | `haVersions`                                    | Home Assistant installs by version, or null                                                                                                                                                                             |
 | `hacsVersions`                                  | `[{ version, downloads, last7 }]`: release zip downloads by tag, lifetime and last 7 days                                                                                                                               |
+| `releaseFiles`                                  | from 0.6.0, per `release_stats` tag: `[{ release, since, latest, files: [{ file, downloads, last1, last7, last30, last365 }] }]`, all time and the days to `latest`; see below                                          |
 | `health`                                        | from 0.4.0: its platform's rating from the latest snapshot that has one, as in the snapshot (`homeassistant`, `signalk`), or null                                                                                       |
 
 ### Website

@@ -2,6 +2,16 @@
 title: What's New
 ---
 
+# 0.6.0
+
+## ✨ Enhancements
+
+- Release downloads by file: each `release_stats` tag gets a chart on its product page with a bar per file, most
+  downloaded first, and buttons for all time and the last 365, 30 and 7 days and the last day. `collect` keeps the
+  last 366 days of the stats file's optional `daily` (downloads per day and file) in the snapshot, so the periods
+  are right from the first read; without it they come from the difference between reads, from the second.
+  `stats.json` gains `releaseFiles`.
+
 # 0.5.0
 
 ## ✨ Enhancements

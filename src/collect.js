@@ -139,7 +139,36 @@ export const isStatsFile = (name) => /^download-stats.*\.json$/.test(name);
 // just before the release's assets are replaced, so the assets live now are mostly new ones: an asset whose id the
 // file doesn't know adds its whole `download_count` (the next write adds the same to the totals); one it does know
 // (not replaced since) adds `download_count` minus the `count` recorded, which the totals already include.
-export async function releaseStats(fullName, tag, token) {
+// How many days of a stats file's `daily` a snapshot keeps: enough for the last 365 days up to it.
+export const RELEASE_DAILY_DAYS = 366;
+
+// Each day's downloads per file from a stats file's optional `daily`, the last RELEASE_DAILY_DAYS days up to
+// `today`, with the downloads since it was written (`added`, per file) spread evenly from the day it was written
+// (`updated`) to `today`: a file not rewritten for days doesn't put them all on today. Null without a `daily`.
+function releaseDaily(daily, added, updated, today) {
+  if (!isTable(daily)) return null;
+  const from = addDays(today, -RELEASE_DAILY_DAYS);
+  const out = Object.create(null);
+  const add = (day, name, n) => {
+    if (!n) return;
+    out[day] ??= Object.create(null);
+    out[day][name] = (out[day][name] ?? 0) + n;
+  };
+  for (const [day, files] of Object.entries(daily)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day <= from || day > today || !isTable(files)) continue;
+    for (const [name, n] of Object.entries(files))
+      if (Number.isFinite(n) && n > 0 && !isStatsFile(name)) add(day, name, n);
+  }
+  const written = typeof updated === "string" ? updated.slice(0, 10) : "";
+  const start = /^\d{4}-\d{2}-\d{2}$/.test(written) && written > from && written <= today ? written : today;
+  const span = Math.round((Date.parse(today) - Date.parse(start)) / 86_400_000) + 1;
+  for (const [name, n] of Object.entries(added)) {
+    for (let d = 0; d < span; d += 1) add(addDays(start, d), name, n / span);
+  }
+  return Object.fromEntries(Object.entries(out).map(([day, files]) => [day, { ...files }]));
+}
+
+export async function releaseStats(fullName, tag, token, today = new Date().toISOString().slice(0, 10)) {
   const headers = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" };
   const base = `https://api.github.com/repos/${fullName}`;
   let release;
@@ -172,20 +201,24 @@ export async function releaseStats(fullName, tag, token) {
       .map(([name, seen]) => [seen.id, { name, count: seen.count }]),
   );
   let live = 0;
+  const added = Object.create(null);
   for (const a of assets) {
     if (isStatsFile(a.name) || !Number.isFinite(a.download_count)) continue;
     const seen = known.get(a.id);
-    const added = seen ? Math.max(0, a.download_count - seen.count) : a.download_count;
-    if (!added) continue;
+    const more = seen ? Math.max(0, a.download_count - seen.count) : a.download_count;
+    if (!more) continue;
     const name = seen?.name ?? a.name;
-    files[name] = (files[name] ?? 0) + added;
-    live += added;
+    files[name] = (files[name] ?? 0) + more;
+    added[name] = (added[name] ?? 0) + more;
+    live += more;
   }
+  const daily = releaseDaily(stats.daily, added, stats.updated, today);
   return {
     updated: stats.updated ?? null,
     files: { ...files },
     total: Object.values(files).reduce((n, c) => n + c, 0),
     live,
+    ...(daily && { daily }),
   };
 }
 
@@ -310,7 +343,7 @@ export async function collect(cfg, { today = new Date().toISOString().slice(0, 1
         }
         for (const tag of tags) {
           const key = releaseStatsKey(fullName, home, tag);
-          if (!(key in stats)) stats[key] = await safe(() => releaseStats(fullName, tag, token));
+          if (!(key in stats)) stats[key] = await safe(() => releaseStats(fullName, tag, token, today));
         }
       }
       if (Object.keys(stats).length) entry.release_stats = { ...stats };

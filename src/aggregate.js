@@ -251,6 +251,63 @@ function releaseStatsPoints(snapshots, repo, keys) {
   );
 }
 
+// The windows a rolling release's files are counted over, in days, besides all time.
+const FILE_WINDOWS = [1, 7, 30, 365];
+const daysBetween = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / DAY);
+
+// Each rolling release's files with their lifetime downloads, from the latest snapshot that read it, and the
+// downloads in the last 1, 7, 30 and 365 days up to that snapshot. They come from the stats file's own `daily`
+// when the latest read has it (`since` is then its first day), so they're right from the first read. Otherwise
+// from the difference between reads, spread over gaps like any counter (`since` is the first read), and null
+// with a single read; a window longer than that history counts what is known. Most downloaded first.
+function releaseFiles(snapshots, repo, keys) {
+  const entryOf = (s, key) => {
+    const tags = s.repos[repo]?.release_stats;
+    const entry = tags && Object.hasOwn(tags, key) ? tags[key] : undefined;
+    return entry?.files && typeof entry.files === "object" ? entry : undefined;
+  };
+  const countOf = (files, file) => (Object.hasOwn(files, file) && Number.isFinite(files[file]) ? files[file] : 0);
+  return keys.flatMap((key) => {
+    const read = snapshots.filter((s) => entryOf(s, key));
+    const latest = read.at(-1);
+    if (!latest) return [];
+    const { files: now, daily: own } = entryOf(latest, key);
+    const days = own && typeof own === "object" ? Object.keys(own).sort() : null;
+    // A file's downloads in the `n` days up to the latest read, or null when there's no history to count from.
+    // Between reads, a rise counts for the share of its gap inside the window (a drop as zero), worked out per gap
+    // so a small rise over a long gap isn't rounded away.
+    const inWindow = (file, n) => {
+      const from = addDays(latest.date, -n);
+      if (days) {
+        const inRange = (day) => day > from && day <= latest.date;
+        return days.reduce((sum, day) => (inRange(day) ? sum + countOf(own[day] ?? {}, file) : sum), 0);
+      }
+      if (read.length < 2) return null;
+      let sum = 0;
+      for (let i = 1; i < read.length; i += 1) {
+        const [a, b] = [read[i - 1], read[i]];
+        const gap = daysBetween(a.date, b.date);
+        const overlap = daysBetween(a.date > from ? a.date : from, b.date);
+        const rise = countOf(entryOf(b, key).files, file) - countOf(entryOf(a, key).files, file);
+        if (gap > 0 && overlap > 0 && rise > 0) sum += (rise * overlap) / gap;
+      }
+      return sum;
+    };
+    const windows = (file) =>
+      Object.fromEntries(
+        FILE_WINDOWS.map((n) => {
+          const sum = inWindow(file, n);
+          return [`last${n}`, sum == null ? null : Math.round(sum)];
+        }),
+      );
+    const files = Object.entries(now)
+      .filter(([, n]) => Number.isFinite(n))
+      .map(([file, downloads]) => ({ file, downloads, ...windows(file) }))
+      .sort((a, b) => b.downloads - a.downloads || a.file.localeCompare(b.file));
+    return [{ release: key, since: days?.[0] ?? read[0].date, latest: latest.date, files }];
+  });
+}
+
 // A release's HACS downloads: its asset under the current `hacs_zip` name or any former one.
 const zipCount = (assets, zips) => zips.reduce((sum, z) => sum + (assets?.[z] ?? 0), 0);
 
@@ -577,6 +634,7 @@ export async function aggregate(cfg, { log = console.log, warn = console.warn, l
       haInstalls,
       haVersions,
       hacsVersions: ch.hacs.length ? hacsVersions(snapshots, name, ch.hacs) : [],
+      releaseFiles: releaseFiles(snapshots, name, releaseKeys),
       // From 0.4.0: how its platform rates it, from the latest snapshot that has a rating (src/health.js).
       health: latestHealth(snapshots, name),
     });

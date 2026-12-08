@@ -46,14 +46,36 @@ test("releaseStats: totals plus the live downloads, by asset id", async () => {
     ]),
     [`${API}/releases/assets/99`]: JSON.stringify(stats),
   });
-  const r = await releaseStats("me/data", "nws-latest", "t");
+  const r = await releaseStats("me/data", "nws-latest", "t", "2026-11-23");
   assert.deepEqual(r, {
     updated: "2026-11-22T21:10:03Z",
     files: { "a.grb2": 87, "b.grb2": 45 },
     total: 132,
     live: 9,
+    // The file's own daily, with the live downloads spread from the day it was written to the day of the read.
+    daily: { "2026-11-22": { "a.grb2": 8.5, "b.grb2": 1 }, "2026-11-23": { "a.grb2": 3.5, "b.grb2": 1 } },
   });
   assert.equal(calls[1].accept, "application/octet-stream");
+});
+
+test("releaseStats: daily keeps the last 366 days of downloads per file, and is left out when the file has none", async () => {
+  const daily = {
+    "2025-11-22": { "a.grb2": 1 }, // 366 days before the read: too old
+    "2025-11-23": { "a.grb2": 2 },
+    "2026-11-22": { "a.grb2": 3, "b.grb2": 0, "download-stats.json": 4, constructor: 5, "c.grb2": "x" },
+    "2026-11-24": { "a.grb2": 6 }, // after the read
+    "22-11-2026": { "a.grb2": 7 },
+    "2026-11-21": 8,
+  };
+  const routes = (body) => ({
+    [`${API}/releases/tags/nws-latest`]: release([statsAsset]),
+    [`${API}/releases/assets/99`]: JSON.stringify(body),
+  });
+  mockGithub(routes({ ...stats, daily }));
+  const r = await releaseStats("me/data", "nws-latest", "t", "2026-11-23");
+  assert.deepEqual(r.daily, { "2025-11-23": { "a.grb2": 2 }, "2026-11-22": { "a.grb2": 3, constructor: 5 } });
+  mockGithub(routes({ ...stats, daily: undefined }));
+  assert.equal(Object.hasOwn(await releaseStats("me/data", "nws-latest", "t", "2026-11-23"), "daily"), false);
 });
 
 test("releaseStats: stats files in the totals are left out; any asset name, `constructor` included", async () => {
@@ -379,4 +401,133 @@ test("collect: with the first repo private, its release stats are skipped, not r
   } finally {
     console.warn = warn;
   }
+});
+
+test("build: each release's files, most downloaded first, with the last 1, 7, 30 and 365 days once there are two reads", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "hq-stats-"));
+  await writeFile(path.join(dir, "hq.toml"), '[org]\ngithub = "me"\n');
+  await writeFile(
+    path.join(dir, "products.toml"),
+    '[data]\nartefacts.release_stats = { tags = ["nws", "dcsm", "gone"] }\n',
+  );
+  const snaps = {
+    "2026-01-01": { nws: { total: 50, files: { "a.grb2": 40, "b.grb2": 10 } }, dcsm: { error: "HTTP 500" } },
+    "2026-01-08": {
+      nws: { total: 75, files: { "a.grb2": 45, "b.grb2": 20, "c.grb2": 10 } }, // c is new since the week before
+      dcsm: { total: 5, files: { "x.grb2": 5 } }, // read for the first time: no last 7 days
+      gone: { error: "no release tagged gone in me/data" },
+    },
+  };
+  await mkdir(path.join(dir, "data", "stats"), { recursive: true });
+  for (const [date, rs] of Object.entries(snaps)) {
+    const snapshot = {
+      repos: { data: { github: { stars: 1, views: [], clones: [], release_assets: {} }, release_stats: rs } },
+    };
+    await writeFile(path.join(dir, "data", "stats", `${date}.json`), JSON.stringify(snapshot));
+  }
+  const quiet = () => {};
+  const [c] = (await aggregate(loadConfig({ config: dir }), { live: false, log: quiet, warn: quiet })).components;
+  assert.deepEqual(c.releaseFiles, [
+    {
+      release: "nws",
+      since: "2026-01-01",
+      latest: "2026-01-08",
+      files: [
+        { file: "a.grb2", downloads: 45, last1: 1, last7: 5, last30: 5, last365: 5 },
+        { file: "b.grb2", downloads: 20, last1: 1, last7: 10, last30: 10, last365: 10 },
+        { file: "c.grb2", downloads: 10, last1: 1, last7: 10, last30: 10, last365: 10 },
+      ],
+    },
+    {
+      release: "dcsm",
+      since: "2026-01-08",
+      latest: "2026-01-08",
+      files: [{ file: "x.grb2", downloads: 5, last1: null, last7: null, last30: null, last365: null }],
+    },
+  ]);
+});
+
+test("build: a file's windows spread a gap between reads, and any file name counts from 0", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "hq-stats-"));
+  await writeFile(path.join(dir, "hq.toml"), '[org]\ngithub = "me"\n');
+  await writeFile(path.join(dir, "products.toml"), '[data]\nartefacts.release_stats = "nws"\n');
+  const snaps = {
+    "2026-01-01": { nws: { total: 0, files: { "a.grb2": 0 } } },
+    // 9 days later: 90 downloads spread over 9 days leaves 70 in the last 7. constructor is new, so counts from 0: 4 → 3.
+    "2026-01-10": { nws: { total: 94, files: { "a.grb2": 90, constructor: 4 } } },
+  };
+  await mkdir(path.join(dir, "data", "stats"), { recursive: true });
+  for (const [date, rs] of Object.entries(snaps)) {
+    const snapshot = {
+      repos: { data: { github: { stars: 1, views: [], clones: [], release_assets: {} }, release_stats: rs } },
+    };
+    await writeFile(path.join(dir, "data", "stats", `${date}.json`), JSON.stringify(snapshot));
+  }
+  const quiet = () => {};
+  const [c] = (await aggregate(loadConfig({ config: dir }), { live: false, log: quiet, warn: quiet })).components;
+  assert.deepEqual(c.releaseFiles, [
+    {
+      release: "nws",
+      since: "2026-01-01",
+      latest: "2026-01-10",
+      files: [
+        { file: "a.grb2", downloads: 90, last1: 10, last7: 70, last30: 90, last365: 90 },
+        { file: "constructor", downloads: 4, last1: 0, last7: 3, last30: 4, last365: 4 },
+      ],
+    },
+  ]);
+});
+
+test("build: with the stats file's daily, a file's periods are right from the first read", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "hq-stats-"));
+  await writeFile(path.join(dir, "hq.toml"), '[org]\ngithub = "me"\n');
+  await writeFile(path.join(dir, "products.toml"), '[data]\nartefacts.release_stats = "nws"\n');
+  const daily = {
+    "2025-06-01": { "a.grb2": 100 },
+    "2026-01-01": { "a.grb2": 4, "b.grb2": 2 },
+    "2026-01-10": { "a.grb2": 3 },
+  };
+  const rs = { nws: { total: 109, files: { "a.grb2": 107, "b.grb2": 2 }, daily } };
+  const snapshot = {
+    repos: { data: { github: { stars: 1, views: [], clones: [], release_assets: {} }, release_stats: rs } },
+  };
+  await mkdir(path.join(dir, "data", "stats"), { recursive: true });
+  await writeFile(path.join(dir, "data", "stats", "2026-01-10.json"), JSON.stringify(snapshot));
+  const quiet = () => {};
+  const [c] = (await aggregate(loadConfig({ config: dir }), { live: false, log: quiet, warn: quiet })).components;
+  assert.deepEqual(c.releaseFiles, [
+    {
+      release: "nws",
+      since: "2025-06-01",
+      latest: "2026-01-10",
+      files: [
+        { file: "a.grb2", downloads: 107, last1: 3, last7: 3, last30: 7, last365: 107 },
+        { file: "b.grb2", downloads: 2, last1: 0, last7: 0, last30: 2, last365: 2 },
+      ],
+    },
+  ]);
+});
+
+test("build: a small rise over a long gap between reads still counts in a file's windows, half a download as one", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "hq-stats-"));
+  await writeFile(path.join(dir, "hq.toml"), '[org]\ngithub = "me"\n');
+  await writeFile(path.join(dir, "products.toml"), '[data]\nartefacts.release_stats = "nws"\n');
+  await mkdir(path.join(dir, "data", "stats"), { recursive: true });
+  for (const [date, n] of [
+    ["2026-01-01", [1, 0]],
+    ["2026-01-31", [2, 0]],
+    ["2026-02-14", [2, 1]], // b: 1 over 14 days, so half of it in the last 7
+  ]) {
+    const rs = { nws: { total: n[0] + n[1], files: { "a.grb2": n[0], "b.grb2": n[1] } } };
+    const snapshot = {
+      repos: { data: { github: { stars: 1, views: [], clones: [], release_assets: {} }, release_stats: rs } },
+    };
+    await writeFile(path.join(dir, "data", "stats", `${date}.json`), JSON.stringify(snapshot));
+  }
+  const quiet = () => {};
+  const [c] = (await aggregate(loadConfig({ config: dir }), { live: false, log: quiet, warn: quiet })).components;
+  assert.deepEqual(c.releaseFiles[0].files, [
+    { file: "a.grb2", downloads: 2, last1: 0, last7: 0, last30: 1, last365: 1 },
+    { file: "b.grb2", downloads: 1, last1: 0, last7: 1, last30: 1, last365: 1 },
+  ]);
 });

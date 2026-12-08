@@ -33,6 +33,7 @@ function config(spec: ChartSpec): ChartConfiguration {
   const grid = css("--viz-grid");
   const surface = css("--viz-surface");
   const many = spec.labels.length > 40;
+  const [category, value] = spec.horizontal ? ["y", "x"] : ["x", "y"];
   return {
     type: spec.type,
     data: {
@@ -73,15 +74,18 @@ function config(spec: ChartSpec): ChartConfiguration {
       responsive: true,
       maintainAspectRatio: false,
       animation: false,
-      interaction: { mode: "index", intersect: false },
+      // Rows run along y on a horizontal chart, so match the hover along y too.
+      interaction: { mode: "index", intersect: false, axis: spec.horizontal ? "y" : "x" },
+      indexAxis: spec.horizontal ? "y" : "x",
       scales: {
-        x: {
+        [category]: {
           stacked: spec.stacked,
           grid: { display: false },
           border: { color: grid },
-          ticks: { color: muted, maxRotation: 0, autoSkip: true, autoSkipPadding: 16 },
+          // Horizontal bars have a row each, so every label fits.
+          ticks: { color: muted, maxRotation: 0, autoSkip: !spec.horizontal, autoSkipPadding: 16 },
         },
-        y: {
+        [value]: {
           stacked: spec.stacked,
           beginAtZero: true,
           grid: { color: grid },
@@ -129,9 +133,16 @@ export function renderCharts() {
     );
     const canvas = figure.querySelector("canvas")!;
     let current = Object.keys(views)[0];
+    // A horizontal chart grows with its rows: about 1.75rem each, never below the usual height.
+    const size = () => {
+      const spec = views[current];
+      canvas.parentElement!.style.height = spec.horizontal ? `max(18rem, ${spec.labels.length * 1.75 + 4}rem)` : "";
+    };
+    size();
     let chart = new Chart(canvas, config(views[current]));
     const redraw = () => {
       chart.destroy();
+      size();
       chart = new Chart(canvas, config(views[current]));
     };
     for (const button of figure.querySelectorAll<HTMLButtonElement>("[data-view]")) {

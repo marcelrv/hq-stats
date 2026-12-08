@@ -3,6 +3,18 @@
 
 export type Daily = Record<string, number>;
 export type Traffic = Record<string, { count: number; uniques: number }>;
+// From 0.6.0: a rolling release's files, all time and over the last 1, 7, 30 and 365 days up to `latest`, the
+// latest read. `since` is the first day of the stats file's `daily`, or without one the first read; the periods
+// are then null with a single read. See docs/data-format.md.
+export type ReleaseFile = {
+  file: string;
+  downloads: number;
+  last1: number | null;
+  last7: number | null;
+  last30: number | null;
+  last365: number | null;
+};
+export type ReleaseFiles = { release: string; since: string; latest: string; files: ReleaseFile[] };
 export type ChannelId = "hacs" | "npm" | "pypi" | "ghcr" | "releases";
 
 export interface Component {
@@ -37,6 +49,7 @@ export interface Component {
   haInstalls: Daily;
   haVersions: Record<string, number> | null;
   hacsVersions: { version: string; downloads: number; last7: number | null }[];
+  releaseFiles?: ReleaseFiles[]; // from 0.6.0
   health?: Health | null; // from 0.4.0
 }
 

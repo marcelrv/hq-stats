@@ -80,6 +80,9 @@
   cursor: pointer;
   font: inherit;
   font-size: var(--sl-text-sm);
+  /* Starlight's content styles put a top margin on every element after the first, which shifted all buttons but
+     the first down. */
+  margin: 0 !important;
 }
 .usage-chart__views button[aria-pressed="true"] {
   background: var(--sl-color-gray-6);

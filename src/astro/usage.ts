@@ -1,5 +1,5 @@
 import { config, stats as raw } from "virtual:hq-stats";
-import type { Stats } from "./types";
+import type { ReleaseFile, ReleaseFiles, Stats } from "./types";
 
 const stats = raw as Stats;
 // Product lines in display order as [id, name], then the org's own lines (its sites, HQ itself).
@@ -46,6 +46,7 @@ export const lineOf = (x: { line?: string | null; family?: string | null }) => x
 export type ChartSpec = {
   type: "bar" | "line";
   stacked?: boolean;
+  horizontal?: boolean; // bars along the x axis, one labelled row per category (long names)
   labels: string[];
   datasets: {
     label: string;
@@ -268,6 +269,59 @@ export function hacsVersionSpec(
     ],
     yLabel: "Downloads, all time",
   };
+}
+
+// The windows each rolling release's chart can show, besides all time.
+const FILE_WINDOWS = [
+  { name: "Last 365 days", key: "last365", days: 365 },
+  { name: "Last 30 days", key: "last30", days: 30 },
+  { name: "Last 7 days", key: "last7", days: 7 },
+  { name: "Last day", key: "last1", days: 1 },
+] as const;
+
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+
+// One rolling release's files as a chart per window, most downloaded first in each: all time, with the last
+// 7 days on hover, then each window once there are two reads, with the all-time figure on hover. A window
+// longer than the history counts from its start, and the caption says so when that leaves downloads out.
+export function releaseFileViews(r: ReleaseFiles): { views: Record<string, ChartSpec>; caption: string } | null {
+  if (!r.files.length) return null;
+  const spec = (value: (f: ReleaseFile) => number, extra: (f: ReleaseFile) => string | null, yLabel: string) => {
+    const files = [...r.files].sort((a, b) => value(b) - value(a) || b.downloads - a.downloads);
+    return {
+      type: "bar",
+      horizontal: true,
+      labels: files.map((f) => f.file),
+      datasets: [{ label: "Downloads", slot: 5, data: files.map(value), extra: files.map(extra) }],
+      yLabel,
+    } satisfies ChartSpec;
+  };
+  const views: Record<string, ChartSpec> = {
+    "All time": spec(
+      (f) => f.downloads,
+      (f) => (f.last7 != null ? `${f.last7} in the last 7 days` : null),
+      "Downloads, all time",
+    ),
+  };
+  const windowed = r.files.every((f) => FILE_WINDOWS.every((w) => f[w.key] != null));
+  if (windowed) {
+    for (const w of FILE_WINDOWS) {
+      views[w.name] = spec(
+        (f) => f[w.key] ?? 0,
+        (f) => `${fmt(f.downloads)} all time`,
+        `Downloads, ${w.name.toLowerCase()}`,
+      );
+    }
+  }
+  const history = daysBetween(r.since, r.latest);
+  const caption =
+    "Downloads of each file in this rolling release, from its download-stats.json." +
+    (!windowed
+      ? ` Only one reading so far (${r.latest}), so only the all-time totals; the other periods follow from the next one.`
+      : history < 365 && r.files.some((f) => (f.last365 ?? 0) < f.downloads)
+        ? ` Counted from ${r.since}, so a period longer than that shows only the downloads since then.`
+        : "");
+  return { views, caption };
 }
 
 export function haVersionSpec(versions: Record<string, number> | null): ChartSpec | null {

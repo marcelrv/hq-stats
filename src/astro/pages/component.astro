@@ -14,6 +14,7 @@ import {
   hacsVersionSpec,
   lineSpec,
   pageViewSpecs,
+  releaseFileViews,
   signed,
   trafficSpec,
   viewsViews,
@@ -31,6 +32,10 @@ const series = c.downloads as Partial<Record<Channel, Record<string, number>>>;
 const downloads = downloadsSpecs(series);
 const totals = c.kpis.totals as Partial<Record<Channel, number>>;
 const hacsVersions = hacsVersionSpec(c.hacsVersions);
+const releaseFiles = (c.releaseFiles ?? []).flatMap((r) => {
+  const chart = releaseFileViews(r);
+  return chart ? [{ release: r.release, ...chart }] : [];
+});
 const haVersions = haVersionSpec(c.haVersions as Record<string, number> | null);
 const haInstalls = lineSpec(c.haInstalls as Record<string, number>, 'Installations', 'Installations reporting');
 const stars = lineSpec(c.stars as Record<string, number>, 'Stars', 'Stars');
@@ -75,6 +80,14 @@ const totalNote: Record<string, string> = { hacs: 'all time', npm: 'last 18 mont
       caption="Downloads of each release's zip, all time; hover for the last 7 days. GitHub reports the latest 100 releases."
     />
   )}
+
+  {releaseFiles.map((r) => (
+    <Chart
+      title={`Release downloads by file: ${r.release}`}
+      views={r.views}
+      caption={r.caption}
+    />
+  ))}
 
   {haVersions && (
     <Chart
