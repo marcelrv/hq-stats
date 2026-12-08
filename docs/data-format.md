@@ -31,7 +31,8 @@ aggregate turns them into series.
       "ghcr": { "total": 88551 }, // lifetime pulls
       "ha_installs": 96, // Home Assistant installs reporting the integration
       "release_stats": {
-        // from 0.5.0: per tag of a release_stats artefact, from its download-stats.json (below)
+        // from 0.5.0: per tag of a release_stats artefact, from its download-stats.json (below); a tag in another
+        // repo than this one is keyed "<owner>/<repo>@<tag>", and only read when that repo is public
         "<tag>": {
           "updated": "2026-11-22T21:10:03Z", // when the file was written
           "files": { "<asset name>": 87 }, // lifetime downloads per file: the file's totals plus `live`

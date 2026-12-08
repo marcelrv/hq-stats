@@ -235,10 +235,10 @@ const ghcrPoints = (snapshots, repo) => snapshots.map((s) => [s.date, s.repos[re
 // A rolling release's running total (release_stats) per snapshot, by tag. Each tag is its own lifetime counter,
 // so a tag added to the config later, or missing from a snapshot, starts or pauses only its own series.
 function releaseStatsPoints(snapshots, repo) {
-  const byTag = {};
+  const byTag = Object.create(null); // tags are arbitrary names, `constructor` included
   for (const s of snapshots) {
     const tags = s.repos[repo]?.release_stats;
-    if (!tags || tags.error) continue;
+    if (!tags) continue; // a failed tag is { error } and has no total
     for (const [tag, r] of Object.entries(tags)) if (Number.isFinite(r?.total)) (byTag[tag] ??= []).push([s.date, r.total]);
   }
   return byTag;

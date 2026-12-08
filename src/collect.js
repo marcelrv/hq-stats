@@ -95,6 +95,18 @@ export const STATS_ASSET = "download-stats.json";
 // rolling release can fall out of it). The file is written just before the release's assets are replaced, so the
 // downloads since then are added live: an asset still with the id the file recorded has `download_count` now and
 // had `assets[name].count` when the file's totals were written, which include that count.
+// Whether a repo can be read and is public. False on any failure: nothing is recorded from a repo not known to be.
+export async function isPublic(fullName, token) {
+  try {
+    const info = await get(`https://api.github.com/repos/${fullName}`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
+    });
+    return info.private === false;
+  } catch {
+    return false;
+  }
+}
+
 export async function releaseStats(fullName, tag, token) {
   const headers = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" };
   const base = `https://api.github.com/repos/${fullName}`;
@@ -222,11 +234,21 @@ export async function collect(cfg, { today = new Date().toISOString().slice(0, 1
     if (ch.ghcr.length) entry.ghcr = await safe(() => summed((image) => ghcr(owner, image), ch.ghcr));
     if (ch.haDomains.length && !haInstalls.error) entry.ha_installs = haTotal(haInstalls, ch.haDomains);
     if (ch.releaseStats.length) {
-      entry.release_stats = {};
+      // Keyed by tag; a tag of another repo than `home` by `owner/name@tag`, so two repos' tags never collide.
+      const stats = Object.create(null);
       for (const { tags, repo } of ch.releaseStats) {
         const fullName = !repo ? home : repo.includes("/") ? repo : `${owner}/${repo}`;
-        for (const tag of tags) entry.release_stats[tag] = await safe(() => releaseStats(fullName, tag, token));
+        // `home` is known to be public; another repo is read only once it's confirmed public, and otherwise left
+        // out without its name, like any private repo.
+        if (fullName !== home && !(await isPublic(fullName, token))) {
+          console.warn(`hq-stats: release_stats repo ${fullName} isn't public (or can't be read); skipped`);
+          continue;
+        }
+        for (const tag of tags) {
+          stats[fullName === home ? tag : `${fullName}@${tag}`] = await safe(() => releaseStats(fullName, tag, token));
+        }
       }
+      if (Object.keys(stats).length) entry.release_stats = stats;
     }
   };
   for (const product of cfg.products) {

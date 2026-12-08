@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, test } from "node:test";
 import { aggregate } from "../src/aggregate.js";
-import { releaseStats } from "../src/collect.js";
+import { collect, releaseStats } from "../src/collect.js";
 import { channels, fromLayout, loadConfig, reposTomlToLayout } from "../src/config.js";
 
 const API = "https://api.github.com/repos/me/data";
@@ -109,4 +109,65 @@ test("build: a releases channel from each tag's running total, summed across tag
   assert.deepEqual(c.downloads.releases, { "2026-01-02": 10, "2026-01-03": 13, "2026-01-04": 13 });
   assert.deepEqual(c.kpis.totals, { releases: 186 });
   assert.equal(c.kpis.downloads7, 36);
+});
+
+test("collect: another repo's tags are keyed by repo, and a private repo is left out without its name", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "hq-stats-"));
+  const cfg = {
+    ...fromLayout({
+      hq: { org: { github: "me" } },
+      products: {
+        data: {
+          artefacts: {
+            release_stats: { tags: ["latest"] },
+            mirror: { distribution: "release_stats", tags: ["latest"], repo: "mirror" },
+            hidden: { distribution: "release_stats", tags: ["latest"], repo: "someone/hidden" },
+          },
+        },
+      },
+    }),
+    dataDir: dir,
+  };
+  const file = (id) => [{ id, name: "download-stats.json", download_count: 0 }];
+  const MIRROR = "https://api.github.com/repos/me/mirror";
+  mockGithub({
+    [API]: { private: false, stargazers_count: 1 },
+    [`${API}/releases?per_page=100`]: [],
+    [`${API}/releases/tags/latest`]: { tag_name: "latest", assets: file(1) },
+    [`${API}/releases/assets/1`]: JSON.stringify({ totals: { files: { a: 5 } } }),
+    [MIRROR]: { private: false },
+    [`${MIRROR}/releases/tags/latest`]: { tag_name: "latest", assets: file(2) },
+    [`${MIRROR}/releases/assets/2`]: JSON.stringify({ totals: { files: { a: 7 } } }),
+    "https://api.github.com/repos/someone/hidden": { private: true },
+  });
+  process.env.GITHUB_TOKEN ??= "t";
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    const { snapshot } = await collect(cfg, { today: "2026-01-01", log: () => {} });
+    const rs = snapshot.repos.data.release_stats;
+    assert.deepEqual(Object.keys(rs).sort(), ["latest", "me/mirror@latest"]);
+    assert.deepEqual([rs.latest.total, rs["me/mirror@latest"].total], [5, 7]);
+  } finally {
+    console.warn = warn;
+  }
+});
+
+test("build: any tag name, `constructor` included", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "hq-stats-"));
+  await writeFile(path.join(dir, "hq.toml"), '[org]\ngithub = "me"\n');
+  await writeFile(path.join(dir, "products.toml"), '[data]\nartefacts.release_stats = { tags = ["constructor", "error"] }\n');
+  await mkdir(path.join(dir, "data", "stats"), { recursive: true });
+  for (const [date, n] of [
+    ["2026-01-01", 10],
+    ["2026-01-02", 12],
+  ]) {
+    const rs = { constructor: { total: n }, error: { total: n } };
+    const snapshot = { repos: { data: { github: { stars: 1, views: [], clones: [], release_assets: {} }, release_stats: rs } } };
+    await writeFile(path.join(dir, "data", "stats", `${date}.json`), JSON.stringify(snapshot));
+  }
+  const quiet = () => {};
+  const [c] = (await aggregate(loadConfig({ config: dir }), { live: false, log: quiet, warn: quiet })).components;
+  assert.deepEqual(c.downloads.releases, { "2026-01-02": 4 });
+  assert.deepEqual(c.kpis.totals, { releases: 24 });
 });
