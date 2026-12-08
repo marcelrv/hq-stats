@@ -146,8 +146,8 @@ test("collect: another repo's tags are keyed by repo, and a private repo is left
   try {
     const { snapshot } = await collect(cfg, { today: "2026-01-01", log: () => {} });
     const rs = snapshot.repos.data.release_stats;
-    assert.deepEqual(Object.keys(rs).sort(), ["latest", "me/mirror@latest"]);
-    assert.deepEqual([rs.latest.total, rs["me/mirror@latest"].total], [5, 7]);
+    assert.deepEqual(Object.keys(rs).sort(), ["latest", "me/mirror:latest"]);
+    assert.deepEqual([rs.latest.total, rs["me/mirror:latest"].total], [5, 7]);
   } finally {
     console.warn = warn;
   }
@@ -170,4 +170,51 @@ test("build: any tag name, `constructor` included", async () => {
   const [c] = (await aggregate(loadConfig({ config: dir }), { live: false, log: quiet, warn: quiet })).components;
   assert.deepEqual(c.downloads.releases, { "2026-01-02": 4 });
   assert.deepEqual(c.kpis.totals, { releases: 24 });
+});
+
+test("collect: no release stats from a repo whose own lookup failed and that can't be confirmed public; a tag named error is no error", async () => {
+  const cfg = {
+    ...fromLayout({ hq: { org: { github: "me" } }, products: { data: { artefacts: { release_stats: { tags: ["error"] } } } } }),
+    dataDir: await mkdtemp(path.join(tmpdir(), "hq-stats-")),
+  };
+  const routes = {
+    [`${API}/releases/tags/error`]: { tag_name: "error", assets: [{ id: 1, name: "download-stats.json", download_count: 0 }] },
+    [`${API}/releases/assets/1`]: JSON.stringify({ totals: { files: { a: 5 } } }),
+  };
+  process.env.GITHUB_TOKEN ??= "t";
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    mockGithub(routes); // the repo lookup 404s
+    let r = await collect(cfg, { today: "2026-01-01", log: () => {} });
+    assert.equal(r.snapshot.repos.data.release_stats, undefined);
+    mockGithub({ ...routes, [API]: { private: false }, [`${API}/releases?per_page=100`]: [] });
+    r = await collect(cfg, { today: "2026-01-01", log: () => {} });
+    assert.equal(r.snapshot.repos.data.release_stats.error.total, 5);
+    assert.deepEqual(
+      r.errors.filter((e) => e.includes("release_stats")),
+      [],
+    );
+  } finally {
+    console.warn = warn;
+  }
+});
+
+test("build: a tag dropped from the config stops counting", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "hq-stats-"));
+  await writeFile(path.join(dir, "hq.toml"), '[org]\ngithub = "me"\n');
+  await writeFile(path.join(dir, "products.toml"), '[data]\nartefacts.release_stats = { tags = ["a"] }\n');
+  await mkdir(path.join(dir, "data", "stats"), { recursive: true });
+  for (const [date, a, b] of [
+    ["2026-01-01", 100, 200],
+    ["2026-01-02", 110, 220],
+  ]) {
+    const rs = { a: { total: a }, b: { total: b } };
+    const snapshot = { repos: { data: { github: { stars: 1, views: [], clones: [], release_assets: {} }, release_stats: rs } } };
+    await writeFile(path.join(dir, "data", "stats", `${date}.json`), JSON.stringify(snapshot));
+  }
+  const quiet = () => {};
+  const [c] = (await aggregate(loadConfig({ config: dir }), { live: false, log: quiet, warn: quiet })).components;
+  assert.deepEqual(c.downloads.releases, { "2026-01-02": 10 });
+  assert.deepEqual(c.kpis.totals, { releases: 110 });
 });

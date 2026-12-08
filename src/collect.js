@@ -95,6 +95,18 @@ export const STATS_ASSET = "download-stats.json";
 // rolling release can fall out of it). The file is written just before the release's assets are replaced, so the
 // downloads since then are added live: an asset still with the id the file recorded has `download_count` now and
 // had `assets[name].count` when the file's totals were written, which include that count.
+// Where a release_stats artefact's releases are, as owner/name: `home` (the product's first public repo, a community
+// project's own) unless it names a `repo`, which without an owner is the same owner's.
+export const releaseStatsRepo = (repo, owner, home) => (!repo ? home : repo.includes("/") ? repo : `${owner}/${repo}`);
+
+// A release's key under `release_stats`: its tag, or `owner/name:tag` for a repo other than `home`. A `:` can't be
+// in a tag (git ref names exclude it) nor in a repo's name, so keys never collide.
+export const releaseStatsKey = (fullName, home, tag) => (fullName === home ? tag : `${fullName}:${tag}`);
+
+// Every key the config asks for, in order: what `build` reads, so a tag dropped from the config stops counting.
+export const releaseStatsKeys = (ch, owner, home) =>
+  ch.releaseStats.flatMap(({ tags, repo }) => tags.map((tag) => releaseStatsKey(releaseStatsRepo(repo, owner, home), home, tag)));
+
 // Whether a repo can be read and is public. False on any failure: nothing is recorded from a repo not known to be.
 export async function isPublic(fullName, token) {
   try {
@@ -227,26 +239,24 @@ export async function collect(cfg, { today = new Date().toISOString().slice(0, 1
 
   const out = { collected_at: new Date().toISOString().replace(/\.\d+Z$/, "+00:00"), repos: {} };
   // The channels a product or community project publishes to, onto its snapshot entry. `home` is its repo as
-  // owner/name, for release stats without a `repo` of their own.
+  // owner/name, for release stats without a `repo` of their own; it's known to be public only when its own GitHub
+  // lookup (on `entry.github`) succeeded.
   const addChannels = async (entry, ch, owner, home) => {
     if (ch.npm.length) entry.npm = await safe(() => summed(npm, ch.npm));
     if (ch.pypi.length) entry.pypi = await safe(() => summed(pypi, ch.pypi));
     if (ch.ghcr.length) entry.ghcr = await safe(() => summed((image) => ghcr(owner, image), ch.ghcr));
     if (ch.haDomains.length && !haInstalls.error) entry.ha_installs = haTotal(haInstalls, ch.haDomains);
     if (ch.releaseStats.length) {
-      // Keyed by tag; a tag of another repo than `home` by `owner/name@tag`, so two repos' tags never collide.
       const stats = Object.create(null);
       for (const { tags, repo } of ch.releaseStats) {
-        const fullName = !repo ? home : repo.includes("/") ? repo : `${owner}/${repo}`;
-        // `home` is known to be public; another repo is read only once it's confirmed public, and otherwise left
-        // out without its name, like any private repo.
-        if (fullName !== home && !(await isPublic(fullName, token))) {
+        const fullName = releaseStatsRepo(repo, owner, home);
+        // Read only from a repo confirmed public; otherwise left out without its name, like any private repo.
+        const confirmed = fullName === home && entry.github && !entry.github.error;
+        if (!confirmed && !(await isPublic(fullName, token))) {
           console.warn(`hq-stats: release_stats repo ${fullName} isn't public (or can't be read); skipped`);
           continue;
         }
-        for (const tag of tags) {
-          stats[fullName === home ? tag : `${fullName}@${tag}`] = await safe(() => releaseStats(fullName, tag, token));
-        }
+        for (const tag of tags) stats[releaseStatsKey(fullName, home, tag)] = await safe(() => releaseStats(fullName, tag, token));
       }
       if (Object.keys(stats).length) entry.release_stats = stats;
     }
@@ -288,7 +298,7 @@ export async function collect(cfg, { today = new Date().toISOString().slice(0, 1
   const sections = [...Object.entries(out.repos), ...Object.entries(out.community ?? {}).map(([n, e]) => [`community.${n}`, e])];
   const errors = sections.flatMap(([n, e]) =>
     Object.entries(e).flatMap(([k, v]) => [
-      ...(v?.error ? [`${n}.${k}`] : []),
+      ...(v?.error && k !== "release_stats" ? [`${n}.${k}`] : []), // its tags are checked below, and one can be "error"
       ...(k === "github" ? ["views", "clones"].filter((t) => v?.[t]?.error).map((t) => `${n}.github.${t}`) : []),
       ...(k === "release_stats"
         ? Object.keys(v)
