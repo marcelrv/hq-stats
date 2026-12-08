@@ -106,6 +106,18 @@ package name. hq-stats counts these distributions and ignores any others:
 | `homeassistant_marketplace_integration` | `asset`, `domain`                      | HACS downloads of the release asset; HA installs |
 | `homeassistant_marketplace_frontend`    | `asset` (a card's `.js`)               | HACS downloads of the release asset              |
 | `website`                               | `goatcounter`: the site code           | page views                                       |
+| `release_stats`                         | `tags`, `repo`                         | downloads of rolling release assets              |
+
+`release_stats` is for "rolling" GitHub releases whose assets are replaced on every upload (`gh release upload
+--clobber`), which restarts GitHub's own download count. Each release listed in `tags` keeps its running totals in
+a `download-stats.json` asset, written by your publishing workflow just before it replaces the files (format and
+an example script in [docs/data-format.md](docs/data-format.md#release-download-stats-download-statsjson)).
+`repo` is where the releases are, default the product's first repo:
+
+```toml
+[signalk-router-data]
+artefacts.release_stats = { tags = ["nws-currents-latest", "dcsm-currents-latest"] }
+```
 
 A product that's been renamed keeps its history with `formerly`. Each field takes one name or a list:
 

@@ -9,14 +9,14 @@
 //                      lifecycle ("active" | "experimental" | "archived"), public (default true),
 //                      formerly = { name } (repo names before a rename),
 //                      artefacts.<name> = "<package>" | { distribution (default: <name>), package, asset, domain,
-//                                                         goatcounter, platform, formerly = { ... } }
+//                                                         goatcounter, tags, repo, platform, formerly = { ... } }
 //     community.toml one table per community entry: kind ("project" | "blog"), repo, author, relation ("extends", the
 //                    default, or "recommended": someone else's project recommended to use with the product), extends (a product
 //                    slug), line, artefacts as on a product; blogs: title, url, author, note
 //
 //   repos.toml (deprecated, read until at least 1.0)
 //     [org], [stats], [families.<id>] label, [repos.<name>] family, upstream, category, archived, pypi, npm, ghcr,
-//     hacs_zip, ha_domain, goatcounter, formerly, [community.<id>]: mapped by `reposTomlToLayout`, which is also
+//     hacs_zip, ha_domain, goatcounter, release_stats, formerly, [community.<id>]: mapped by `reposTomlToLayout`, which is also
 //     what `hq-stats migrate` writes.
 //
 // [stats] (all optional; paths relative to the config's directory):
@@ -43,6 +43,7 @@ export const COUNTED = {
   homeassistant_marketplace_integration: "HACS downloads of the release asset, Home Assistant analytics installs",
   homeassistant_marketplace_frontend: "HACS downloads of the release asset",
   website: "GoatCounter page views",
+  release_stats: "GitHub release downloads, from the download-stats.json kept in each listed release",
 };
 
 export const isTable = (v) => v !== null && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date);
@@ -204,7 +205,7 @@ export function fromLayout({ hq = {}, products = {}, community = {} }, source = 
 // What hq-stats counts for a product or community entry, from its artefacts: each channel's current names first,
 // then former ones (a renamed package's downloads are summed with the new one's).
 export function channels(entry) {
-  const c = { npm: [], pypi: [], ghcr: [], hacs: [], haDomains: [], goatcounter: null };
+  const c = { npm: [], pypi: [], ghcr: [], hacs: [], haDomains: [], goatcounter: null, releaseStats: [] };
   for (const a of entry.artefacts ?? []) {
     const was = (field) => asList(a.formerly?.[field]);
     switch (a.distribution) {
@@ -221,6 +222,13 @@ export function channels(entry) {
       case "website":
         c.goatcounter ??= a.goatcounter ?? null;
         break;
+      // Rolling releases whose assets are replaced (so GitHub's counts restart): each keeps its running totals in a
+      // download-stats.json asset. `repo` defaults to the product's first public repo (a community project's own).
+      case "release_stats": {
+        const tags = asList(a.tags);
+        if (tags.length) c.releaseStats.push({ tags, repo: a.repo ?? null });
+        break;
+      }
       default:
     }
   }
@@ -250,7 +258,7 @@ export function families(cfgOrRegistry) {
 
 // ---- repos.toml -> the three files ----
 
-const CHANNEL_FIELDS = ["pypi", "npm", "ghcr", "hacs_zip", "ha_domain", "goatcounter"];
+const CHANNEL_FIELDS = ["pypi", "npm", "ghcr", "hacs_zip", "ha_domain", "goatcounter", "release_stats"];
 
 function channelArtefacts(fields, was = {}) {
   const a = {};
@@ -270,6 +278,7 @@ function channelArtefacts(fields, was = {}) {
     a[frontend ? "homeassistant_marketplace_frontend" : "homeassistant_marketplace_integration"] = t;
   }
   if (fields.goatcounter) a.website = { goatcounter: fields.goatcounter };
+  if (fields.release_stats) a.release_stats = { tags: asList(fields.release_stats) };
   return a;
 }
 

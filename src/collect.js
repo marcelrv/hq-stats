@@ -13,13 +13,16 @@
 // Snapshots are keyed by repo. A product's channel figures (npm, PyPI, GHCR, HA installs, page views) go on its first
 // public repo's entry; a product of several repos is put together again at build time.
 //
+// A `release_stats` artefact names rolling releases whose assets are replaced on every upload, so GitHub's own
+// download counts restart: each keeps running totals in a download-stats.json asset (docs/data-format.md), read here.
+//
 // Community projects (with a `repo`, built on the org's products by other people) are snapshotted under `community`,
 // apart from the org's own repos, from public sources only: no traffic, no page views.
 
 import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { channels } from "./config.js";
+import { channels, isTable } from "./config.js";
 import { healthSources, productHealth } from "./health.js";
 import { get, HttpError, sleep } from "./http.js";
 
@@ -84,6 +87,42 @@ async function communityGithub(fullName, token) {
       releases.map((r) => [r.tag_name, Object.fromEntries(r.assets.map((a) => [a.name, a.download_count]))]),
     ),
   };
+}
+
+export const STATS_ASSET = "download-stats.json";
+
+// One rolling release's running totals: its download-stats.json, by tag rather than from the latest-100 list (a
+// rolling release can fall out of it). The file is written just before the release's assets are replaced, so the
+// downloads since then are added live: an asset still with the id the file recorded has `download_count` now and
+// had `assets[name].count` when the file's totals were written, which include that count.
+export async function releaseStats(fullName, tag, token) {
+  const headers = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" };
+  const base = `https://api.github.com/repos/${fullName}`;
+  let release;
+  try {
+    release = await get(`${base}/releases/tags/${encodeURIComponent(tag)}`, { headers });
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 404) throw new Error(`no release tagged ${tag} in ${fullName}`, { cause: e });
+    throw e;
+  }
+  const assets = release.assets ?? [];
+  const file = assets.find((a) => a.name === STATS_ASSET);
+  if (!file) throw new Error(`no ${STATS_ASSET} in release ${tag}`);
+  const stats = JSON.parse(
+    await get(`${base}/releases/assets/${file.id}`, { headers: { ...headers, Accept: "application/octet-stream" }, raw: true }),
+  );
+  const totals = stats?.totals?.files;
+  if (!isTable(totals)) throw new Error(`${STATS_ASSET} in release ${tag} has no totals.files`);
+  const files = Object.fromEntries(Object.entries(totals).filter(([, n]) => Number.isFinite(n)));
+  let live = 0;
+  for (const [name, seen] of Object.entries(isTable(stats.assets) ? stats.assets : {})) {
+    const now = assets.find((a) => a.id === seen?.id);
+    const added = now && Number.isFinite(seen.count) ? Math.max(0, now.download_count - seen.count) : 0;
+    if (!added) continue;
+    files[name] = (files[name] ?? 0) + added;
+    live += added;
+  }
+  return { updated: stats.updated ?? null, files, total: Object.values(files).reduce((a, b) => a + b, 0), live };
 }
 
 // Community entries that are projects (not blogs) with a GitHub repo.
@@ -175,12 +214,20 @@ export async function collect(cfg, { today = new Date().toISOString().slice(0, 1
   const health = await healthSources(cfg.products);
 
   const out = { collected_at: new Date().toISOString().replace(/\.\d+Z$/, "+00:00"), repos: {} };
-  // The channels a product or community project publishes to, onto its snapshot entry.
-  const addChannels = async (entry, ch, owner) => {
+  // The channels a product or community project publishes to, onto its snapshot entry. `home` is its repo as
+  // owner/name, for release stats without a `repo` of their own.
+  const addChannels = async (entry, ch, owner, home) => {
     if (ch.npm.length) entry.npm = await safe(() => summed(npm, ch.npm));
     if (ch.pypi.length) entry.pypi = await safe(() => summed(pypi, ch.pypi));
     if (ch.ghcr.length) entry.ghcr = await safe(() => summed((image) => ghcr(owner, image), ch.ghcr));
     if (ch.haDomains.length && !haInstalls.error) entry.ha_installs = haTotal(haInstalls, ch.haDomains);
+    if (ch.releaseStats.length) {
+      entry.release_stats = {};
+      for (const { tags, repo } of ch.releaseStats) {
+        const fullName = !repo ? home : repo.includes("/") ? repo : `${owner}/${repo}`;
+        for (const tag of tags) entry.release_stats[tag] = await safe(() => releaseStats(fullName, tag, token));
+      }
+    }
   };
   for (const product of cfg.products) {
     let home = null;
@@ -197,7 +244,7 @@ export async function collect(cfg, { today = new Date().toISOString().slice(0, 1
     const rated = await productHealth(org.github, homeName, product, health);
     if (rated) home.health = rated;
     const ch = channels(product);
-    await addChannels(home, ch, org.github);
+    await addChannels(home, ch, org.github, `${org.github}/${homeName}`);
     if (ch.goatcounter) {
       home.goatcounter = gcToken ? await safe(() => goatcounter(ch.goatcounter, gcToken, today)) : { error: "no GOATCOUNTER_TOKEN" };
     }
@@ -209,7 +256,7 @@ export async function collect(cfg, { today = new Date().toISOString().slice(0, 1
     const gh = await safe(() => communityGithub(e.repo, token));
     if (gh === null) continue;
     const entry = { github: gh };
-    await addChannels(entry, channels(e), e.repo.split("/")[0]);
+    await addChannels(entry, channels(e), e.repo.split("/")[0], e.repo);
     out.community[e.id] = entry;
   }
 
@@ -221,6 +268,11 @@ export async function collect(cfg, { today = new Date().toISOString().slice(0, 1
     Object.entries(e).flatMap(([k, v]) => [
       ...(v?.error ? [`${n}.${k}`] : []),
       ...(k === "github" ? ["views", "clones"].filter((t) => v?.[t]?.error).map((t) => `${n}.github.${t}`) : []),
+      ...(k === "release_stats"
+        ? Object.keys(v)
+            .filter((tag) => v[tag]?.error)
+            .map((tag) => `${n}.release_stats.${tag}`)
+        : []),
     ]),
   );
   const shown = path.relative(process.cwd(), dest);

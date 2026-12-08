@@ -2,6 +2,18 @@
 title: What's New
 ---
 
+# 0.5.0
+
+## ✨ Enhancements
+
+- Downloads of rolling GitHub releases, whose assets are replaced on every upload so GitHub's counts restart
+  ([#6](https://github.com/rhizomatics/hq-stats/issues/6)): a `release_stats` artefact lists the releases' tags
+  (`artefacts.release_stats = { tags = [...] }`; `release_stats = [...]` on a repo in `repos.toml`). Each release
+  keeps running totals in a `download-stats.json` asset, written by its publishing workflow; `collect` reads it by
+  tag, adds the downloads since it was written, and stores the totals per file under `release_stats` in the
+  snapshot. `build` sums them into a `releases` channel ("Release downloads"). The format, with an example script,
+  is in docs/data-format.md.
+
 # 0.4.0
 
 ## ✨ Enhancements

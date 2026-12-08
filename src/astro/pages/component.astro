@@ -40,7 +40,7 @@ const repoViews = trafficSpec(c.repoViews as Traffic, ['Views', 'Unique visitors
 const used = CHANNELS.filter((ch) => c.channels.includes(ch.id));
 const views = c.website ? pageViewSpecs([{ product: true, daily: c.pageViews as Record<string, number> }]) : null;
 if (views) for (const d of [views.daily, views.weekly]) if (d) d.datasets[0].label = 'Page views';
-const totalNote: Record<string, string> = { hacs: 'all time', npm: 'last 18 months', ghcr: 'all time' };
+const totalNote: Record<string, string> = { hacs: 'all time', npm: 'last 18 months', ghcr: 'all time', releases: 'all time' };
 ---
 <StarlightPage frontmatter={{ title: c.id, description: c.description, tableOfContents: false }}>
   <p>

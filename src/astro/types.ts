@@ -3,7 +3,7 @@
 
 export type Daily = Record<string, number>;
 export type Traffic = Record<string, { count: number; uniques: number }>;
-export type ChannelId = "hacs" | "npm" | "pypi" | "ghcr";
+export type ChannelId = "hacs" | "npm" | "pypi" | "ghcr" | "releases";
 
 export interface Component {
   id: string; // the product's slug

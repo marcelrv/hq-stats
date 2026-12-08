@@ -232,6 +232,18 @@ async function pypiDaily(pkg) {
 
 const ghcrPoints = (snapshots, repo) => snapshots.map((s) => [s.date, s.repos[repo]?.ghcr?.total]).filter(([, v]) => Number.isFinite(v));
 
+// A rolling release's running total (release_stats) per snapshot, by tag. Each tag is its own lifetime counter,
+// so a tag added to the config later, or missing from a snapshot, starts or pauses only its own series.
+function releaseStatsPoints(snapshots, repo) {
+  const byTag = {};
+  for (const s of snapshots) {
+    const tags = s.repos[repo]?.release_stats;
+    if (!tags || tags.error) continue;
+    for (const [tag, r] of Object.entries(tags)) if (Number.isFinite(r?.total)) (byTag[tag] ??= []).push([s.date, r.total]);
+  }
+  return byTag;
+}
+
 // A release's HACS downloads: its asset under the current `hacs_zip` name or any former one.
 const zipCount = (assets, zips) => zips.reduce((sum, z) => sum + (assets?.[z] ?? 0), 0);
 
@@ -412,6 +424,11 @@ async function channelDownloads({ name, ch, snapshots, legacy, latest, live, not
     const points = ghcrPoints(snapshots, name);
     downloads.ghcr = cumulativeToDaily(points);
     totals.ghcr = points.at(-1)?.[1] ?? null;
+  }
+  if (ch.releaseStats.length) {
+    const byTag = Object.values(releaseStatsPoints(snapshots, name));
+    downloads.releases = sumChannels(byTag.map(cumulativeToDaily));
+    totals.releases = byTag.length ? byTag.reduce((n, points) => n + points.at(-1)[1], 0) : null;
   }
 
   return { downloads, totals, fallback };

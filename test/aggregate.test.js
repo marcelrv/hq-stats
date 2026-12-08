@@ -117,7 +117,15 @@ test("channels: current names first, then former ones (string or list)", () => {
       { distribution: "github_release", asset: "fw.uf2", formerly: {} },
     ],
   });
-  assert.deepEqual(c, { npm: ["b", "a"], pypi: ["x"], ghcr: [], hacs: ["c.zip", "b.zip", "a.zip"], haDomains: ["c"], goatcounter: "site" });
+  assert.deepEqual(c, {
+    npm: ["b", "a"],
+    pypi: ["x"],
+    ghcr: [],
+    hacs: ["c.zip", "b.zip", "a.zip"],
+    haDomains: ["c"],
+    goatcounter: "site",
+    releaseStats: [],
+  });
   assert.deepEqual(channels({ artefacts: [] }).pypi, []);
 });
 
