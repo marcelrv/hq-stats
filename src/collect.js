@@ -111,10 +111,11 @@ export const releaseStatsKeys = (ch, owner, home) => [
 
 // Whether a repo is public: true, or false when it's private or can't be seen (GitHub answers 404 for a private repo
 // the token can't read). Any other failure (rate limit, server error, network) throws, so it can be recorded.
-export async function isPublic(fullName, token) {
+export async function isPublic(fullName, token, logAs = "a release_stats repo check") {
   try {
     const info = await get(`https://api.github.com/repos/${fullName}`, {
       headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
+      logAs,
     });
     return info.private === false;
   } catch (e) {
@@ -291,7 +292,7 @@ export async function collect(cfg, { today = new Date().toISOString().slice(0, 1
         if (fullName !== home || !entry.github || entry.github.error) {
           let visible;
           try {
-            visible = await isPublic(fullName, token);
+            visible = await isPublic(fullName, token, `${label} artefacts.${name}`);
           } catch (e) {
             for (const tag of tags) stats[`${name}:${tag}`] = { error: `repo lookup failed: ${e.message}` };
             continue;

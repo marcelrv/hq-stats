@@ -46,3 +46,12 @@ test("a status in retryOn gives up after the last attempt", async (t) => {
   await assert.rejects(get("https://example.test/x", { retryOn: [404], attempts: 2 }), { message: "HTTP 404" });
   assert.equal(calls.n, 2);
 });
+
+test("logAs names a retried request in place of its URL", async (t) => {
+  t.mock.method(globalThis, "setTimeout", (fn) => fn());
+  const warned = [];
+  t.mock.method(console, "warn", (m) => warned.push(m));
+  stubFetch([fail(503), ok({ private: false })]);
+  await get("https://api.example.test/repos/me/secret", { logAs: "a repo check" });
+  assert.deepEqual(warned, ["hq-stats: HTTP 503 from a repo check, retrying"]);
+});
