@@ -380,3 +380,60 @@ test("collect: with the first repo private, its release stats are skipped, not r
     console.warn = warn;
   }
 });
+
+test("build: with a single snapshot, the 7- and 30-day downloads aren't counted yet", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "hq-stats-"));
+  await writeFile(path.join(dir, "hq.toml"), '[org]\ngithub = "me"\n');
+  await writeFile(path.join(dir, "products.toml"), '[data]\nartefacts.release_stats = "a"\n');
+  await mkdir(path.join(dir, "data", "stats"), { recursive: true });
+  const snapshot = {
+    repos: {
+      data: { github: { stars: 1, views: [], clones: [], release_assets: {} }, release_stats: { a: { total: 464 } } },
+    },
+  };
+  await writeFile(path.join(dir, "data", "stats", "2026-01-01.json"), JSON.stringify(snapshot));
+  const quiet = () => {};
+  const [c] = (await aggregate(loadConfig({ config: dir }), { live: false, log: quiet, warn: quiet })).components;
+  assert.deepEqual([c.kpis.downloads7, c.kpis.downloads30, c.kpis.downloadsCounted], [0, 0, false]);
+  assert.deepEqual(c.kpis.totals, { releases: 464 });
+});
+
+test("build: a registry's zero downloads from the snapshot count as known", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "hq-stats-"));
+  await writeFile(path.join(dir, "hq.toml"), '[org]\ngithub = "me"\n');
+  await writeFile(path.join(dir, "products.toml"), '[data]\nartefacts.npm = "pkg"\nartefacts.release_stats = "a"\n');
+  await mkdir(path.join(dir, "data", "stats"), { recursive: true });
+  const snapshot = {
+    repos: {
+      data: {
+        github: { stars: 1, views: [], clones: [], release_assets: {} },
+        npm: { last_day: 0, last_week: 0, last_month: 0 },
+        release_stats: { a: { total: 464 } },
+      },
+    },
+  };
+  await writeFile(path.join(dir, "data", "stats", "2026-01-01.json"), JSON.stringify(snapshot));
+  const quiet = () => {};
+  const [c] = (await aggregate(loadConfig({ config: dir }), { live: false, log: quiet, warn: quiet })).components;
+  assert.deepEqual([c.kpis.downloads7, c.kpis.downloads30, c.kpis.downloadsCounted], [0, 0, true]);
+});
+
+test("build: a live registry answer of all zeros counts as known", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "hq-stats-"));
+  await writeFile(path.join(dir, "hq.toml"), '[org]\ngithub = "me"\n');
+  await writeFile(path.join(dir, "products.toml"), '[data]\nartefacts.npm = "pkg"\nartefacts.release_stats = "a"\n');
+  await mkdir(path.join(dir, "data", "stats"), { recursive: true });
+  const snapshot = {
+    repos: {
+      data: { github: { stars: 1, views: [], clones: [], release_assets: {} }, release_stats: { a: { total: 464 } } },
+    },
+  };
+  await writeFile(path.join(dir, "data", "stats", "2026-01-01.json"), JSON.stringify(snapshot));
+  globalThis.fetch = async (url) =>
+    String(url).startsWith("https://api.npmjs.org/downloads/range/")
+      ? new Response(JSON.stringify({ downloads: [{ day: "2026-01-01", downloads: 0 }] }))
+      : new Response('{"message":"Not Found"}', { status: 404 });
+  const quiet = () => {};
+  const [c] = (await aggregate(loadConfig({ config: dir }), { live: true, log: quiet, warn: quiet })).components;
+  assert.deepEqual([c.kpis.downloads7, c.kpis.downloads30, c.kpis.downloadsCounted], [0, 0, true]);
+});

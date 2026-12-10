@@ -48,8 +48,8 @@ const totalNote: Record<string, string> = { hacs: 'all time', npm: 'last 18 mont
   </p>
 
   <div class="kpis">
-    {used.length > 0 && <Kpi label="Downloads, last 7 days" value={fmt(c.kpis.downloads7)} note={used.length > 1 ? 'all channels' : used[0].label} />}
-    {used.length > 0 && <Kpi label="Downloads, last 30 days" value={fmt(c.kpis.downloads30)} note={used.length > 1 ? 'all channels' : used[0].label} />}
+    {used.length > 0 && <Kpi label="Downloads, last 7 days" value={c.kpis.downloadsCounted === false ? '–' : fmt(c.kpis.downloads7)} note={c.kpis.downloadsCounted === false ? 'not enough history yet' : used.length > 1 ? 'all channels' : used[0].label} />}
+    {used.length > 0 && <Kpi label="Downloads, last 30 days" value={c.kpis.downloadsCounted === false ? '–' : fmt(c.kpis.downloads30)} note={c.kpis.downloadsCounted === false ? 'not enough history yet' : used.length > 1 ? 'all channels' : used[0].label} />}
     {used.filter((ch) => totals[ch.id] != null).map((ch) => <Kpi label={`${ch.label} total`} value={fmt(totals[ch.id])} note={totalNote[ch.id]} />)}
     <Kpi label="GitHub stars" value={fmt(c.kpis.stars)} note={c.kpis.starsChange7 != null ? `${signed(c.kpis.starsChange7)} in 7 days` : undefined} />
     {c.kpis.haInstalls != null && <Kpi label="Home Assistant installs" value={fmt(c.kpis.haInstalls)} note="opted-in only" />}

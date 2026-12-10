@@ -8,6 +8,7 @@ import { CHANNELS, LINES, ORG, combinedDownloads, data, downloadsSpecs, fmt, lin
 
 const components = data.components;
 const sum = (f: (c: (typeof components)[number]) => number | null) => components.reduce((s, c) => s + (f(c) ?? 0), 0);
+const counted = components.some((c) => c.kpis.downloadsCounted !== false);
 const downloads = downloadsSpecs(combinedDownloads());
 // Product lines in the config's order, then any component without one. A line gets an HA installs column when any
 // of its components reports to Home Assistant's analytics.
@@ -28,8 +29,8 @@ const firstDate = (id: string) =>
   </p>
 
   <div class="kpis">
-    <Kpi label="Downloads, last 7 days" value={fmt(sum((c) => c.kpis.downloads7))} note="all channels" />
-    <Kpi label="Downloads, last 30 days" value={fmt(sum((c) => c.kpis.downloads30))} note="all channels" />
+    <Kpi label="Downloads, last 7 days" value={counted ? fmt(sum((c) => c.kpis.downloads7)) : '–'} note="all channels" />
+    <Kpi label="Downloads, last 30 days" value={counted ? fmt(sum((c) => c.kpis.downloads30)) : '–'} note="all channels" />
     <Kpi label="GitHub stars" value={fmt(sum((c) => c.kpis.stars))} />
     <Kpi label="Home Assistant installs" value={fmt(sum((c) => c.kpis.haInstalls))} note="opted-in only" />
   </div>

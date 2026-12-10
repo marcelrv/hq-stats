@@ -2,6 +2,15 @@
 title: What's New
 ---
 
+# 0.5.1
+
+## 🐛 Fixes
+
+- A component's "Downloads, last 7 / 30 days" show "–" (not enough history yet) instead of 0 until there's a daily
+  figure, as community projects already did. A lifetime counter, such as a new `release_stats` release's, needs two
+  snapshots before it has one, so 0 read as no downloads next to a large total. `kpis.downloadsCounted` (new) is
+  false until then.
+
 # 0.5.0
 
 ## ✨ Enhancements

@@ -363,7 +363,7 @@ async function buildCommunity({ cfg, snapshots, live, haLive, notes, today }) {
       notes,
     });
     const all = sumChannels(downloads);
-    const counted = Object.keys(all).length > 0 || fallback.d30 > 0;
+    const counted = Object.keys(all).length > 0 || fallback.known;
     const stars = seriesFromSnapshots(snaps, {}, id, (r) => r?.github?.stars);
     const starWeekAgo = valueDaysAgo(stars, 7, today);
     const haToday = ch.haDomains.length ? haLiveFor(haLive, ch.haDomains) : null;
@@ -404,9 +404,12 @@ async function channelDownloads({ name, ch, releaseKeys = [], snapshots, legacy,
   const downloads = {};
   const totals = {};
   // When a live source fails, its 7- and 30-day totals still come from the latest snapshot.
-  const fallback = { d7: 0, d30: 0 };
+  // `known`: a registry gave figures, live or from the snapshot, even if all zeros (npm drops the zeros before a
+  // package's first download), so the 7- and 30-day totals count.
+  const fallback = { d7: 0, d30: 0, known: false };
   const fallBackTo = (key) => {
     const recent = latest.repos[name]?.[key];
+    if (Number.isFinite(recent?.last_week) || Number.isFinite(recent?.last_month)) fallback.known = true;
     if (Number.isFinite(recent?.last_week)) fallback.d7 += recent.last_week;
     if (Number.isFinite(recent?.last_month)) fallback.d30 += recent.last_month;
   };
@@ -418,6 +421,7 @@ async function channelDownloads({ name, ch, releaseKeys = [], snapshots, legacy,
   if (ch.npm.length && live) {
     try {
       downloads.npm = await dailyAcross(npmDaily, ch.npm);
+      fallback.known = true;
       totals.npm = Object.values(downloads.npm).reduce((a, b) => a + b, 0);
     } catch (e) {
       notes.push(`npm daily downloads for ${name} unavailable at build (${e.message}).`);
@@ -427,6 +431,7 @@ async function channelDownloads({ name, ch, releaseKeys = [], snapshots, legacy,
   if (ch.pypi.length && live) {
     try {
       downloads.pypi = await dailyAcross(pypiDaily, ch.pypi);
+      fallback.known = true;
     } catch (e) {
       notes.push(`PyPI daily downloads for ${name} unavailable at build (${e.message}).`);
       fallBackTo("pypi");
@@ -531,6 +536,7 @@ export async function aggregate(cfg, { log = console.log, warn = console.warn, l
     const haVersions = haToday?.versions ?? lastLegacyHa?.versions ?? null;
 
     const allDaily = sumChannels(downloads);
+    const counted = Object.keys(allDaily).length > 0 || fallback.known;
     const cloneSeries = traffic(snapshots, legacy, name, "clones");
     const repoViewSeries = traffic(snapshots, legacy, name, "views");
     const last14 = (series) =>
@@ -557,6 +563,9 @@ export async function aggregate(cfg, { log = console.log, warn = console.warn, l
       kpis: {
         downloads7: sumRecent(allDaily, 7, today) + fallback.d7,
         downloads30: sumRecent(allDaily, 30, today) + fallback.d30,
+        // From 0.5.1: false until there's a daily figure (a lifetime counter needs two snapshots), when the 0s above
+        // mean "not known yet" rather than no downloads.
+        downloadsCounted: counted,
         totals,
         stars: starNow,
         starsChange7: starNow != null && starWeekAgo != null ? starNow - starWeekAgo : null,

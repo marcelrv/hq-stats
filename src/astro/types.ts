@@ -17,6 +17,7 @@ export interface Component {
   kpis: {
     downloads7: number;
     downloads30: number;
+    downloadsCounted?: boolean; // from 0.5.1: false until there's a daily figure, when the two above are 0
     totals: Partial<Record<ChannelId, number | null>>;
     stars: number | null;
     starsChange7: number | null;
