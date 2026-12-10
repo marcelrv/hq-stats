@@ -105,7 +105,9 @@ export const releaseStatsKey = (fullName, home, tag) => (fullName === home ? tag
 
 // Every key the config asks for, in order: what `build` reads, so a tag dropped from the config stops counting.
 export const releaseStatsKeys = (ch, owner, home) =>
-  ch.releaseStats.flatMap(({ tags, repo }) => tags.map((tag) => releaseStatsKey(releaseStatsRepo(repo, owner, home), home, tag)));
+  ch.releaseStats.flatMap(({ tags, repo }) =>
+    tags.map((tag) => releaseStatsKey(releaseStatsRepo(repo, owner, home), home, tag)),
+  );
 
 // Whether a repo can be read and is public. False on any failure: nothing is recorded from a repo not known to be.
 export async function isPublic(fullName, token) {
@@ -126,14 +128,18 @@ export async function releaseStats(fullName, tag, token) {
   try {
     release = await get(`${base}/releases/tags/${encodeURIComponent(tag)}`, { headers });
   } catch (e) {
-    if (e instanceof HttpError && e.status === 404) throw new Error(`no release tagged ${tag} in ${fullName}`, { cause: e });
+    if (e instanceof HttpError && e.status === 404)
+      throw new Error(`no release tagged ${tag} in ${fullName}`, { cause: e });
     throw e;
   }
   const assets = release.assets ?? [];
   const file = assets.find((a) => a.name === STATS_ASSET);
   if (!file) throw new Error(`no ${STATS_ASSET} in release ${tag}`);
   const stats = JSON.parse(
-    await get(`${base}/releases/assets/${file.id}`, { headers: { ...headers, Accept: "application/octet-stream" }, raw: true }),
+    await get(`${base}/releases/assets/${file.id}`, {
+      headers: { ...headers, Accept: "application/octet-stream" },
+      raw: true,
+    }),
   );
   const totals = stats?.totals?.files;
   if (!isTable(totals)) throw new Error(`${STATS_ASSET} in release ${tag} has no totals.files`);
@@ -153,7 +159,8 @@ export async function releaseStats(fullName, tag, token) {
 export const communityProjects = (cfg) => cfg.community.filter((e) => e.kind === "project" && e.repo);
 
 // A package name as a path segment of the npm downloads API: `@scope/name` -> `@scope%2Fname`.
-export const npmPath = (pkg) => (pkg.startsWith("@") ? `@${encodeURIComponent(pkg.slice(1))}` : encodeURIComponent(pkg));
+export const npmPath = (pkg) =>
+  pkg.startsWith("@") ? `@${encodeURIComponent(pkg.slice(1))}` : encodeURIComponent(pkg);
 
 async function npm(pkg) {
   const q = npmPath(pkg);
@@ -170,7 +177,9 @@ async function pypi(pkg) {
 // A renamed package counts its former names too: the figures are summed across them.
 async function summed(fetch, names) {
   const all = await Promise.all(names.map(fetch));
-  return Object.fromEntries(Object.keys(all[0]).map((k) => [k, all.some((r) => r[k] == null) ? null : all.reduce((s, r) => s + r[k], 0)]));
+  return Object.fromEntries(
+    Object.keys(all[0]).map((k) => [k, all.some((r) => r[k] == null) ? null : all.reduce((s, r) => s + r[k], 0)]),
+  );
 }
 
 const haTotal = (haInstalls, domains) => {
@@ -256,7 +265,8 @@ export async function collect(cfg, { today = new Date().toISOString().slice(0, 1
           console.warn(`hq-stats: release_stats repo ${fullName} isn't public (or can't be read); skipped`);
           continue;
         }
-        for (const tag of tags) stats[releaseStatsKey(fullName, home, tag)] = await safe(() => releaseStats(fullName, tag, token));
+        for (const tag of tags)
+          stats[releaseStatsKey(fullName, home, tag)] = await safe(() => releaseStats(fullName, tag, token));
       }
       if (Object.keys(stats).length) entry.release_stats = stats;
     }
@@ -278,7 +288,9 @@ export async function collect(cfg, { today = new Date().toISOString().slice(0, 1
     const ch = channels(product);
     await addChannels(home, ch, org.github, `${org.github}/${homeName}`);
     if (ch.goatcounter) {
-      home.goatcounter = gcToken ? await safe(() => goatcounter(ch.goatcounter, gcToken, today)) : { error: "no GOATCOUNTER_TOKEN" };
+      home.goatcounter = gcToken
+        ? await safe(() => goatcounter(ch.goatcounter, gcToken, today))
+        : { error: "no GOATCOUNTER_TOKEN" };
     }
   }
 
@@ -295,7 +307,10 @@ export async function collect(cfg, { today = new Date().toISOString().slice(0, 1
   const dest = path.join(cfg.dataDir, `${today}.json`);
   await mkdir(cfg.dataDir, { recursive: true });
   await writeFile(dest, `${JSON.stringify(sortKeys(out), null, 1)}\n`);
-  const sections = [...Object.entries(out.repos), ...Object.entries(out.community ?? {}).map(([n, e]) => [`community.${n}`, e])];
+  const sections = [
+    ...Object.entries(out.repos),
+    ...Object.entries(out.community ?? {}).map(([n, e]) => [`community.${n}`, e]),
+  ];
   const errors = sections.flatMap(([n, e]) =>
     Object.entries(e).flatMap(([k, v]) => [
       ...(v?.error && k !== "release_stats" ? [`${n}.${k}`] : []), // its tags are checked below, and one can be "error"

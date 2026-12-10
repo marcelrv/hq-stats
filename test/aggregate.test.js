@@ -32,7 +32,10 @@ test("traffic: the latest snapshot wins, its own (partial) day is ignored", () =
   const day = (d, count) => ({ timestamp: `${d}T00:00:00Z`, count, uniques: 1 });
   const snapshots = [
     { date: "2026-01-03", repos: { r: { github: { views: [day("2026-01-02", 5), day("2026-01-03", 1)] } } } },
-    { date: "2026-01-04", repos: { r: { github: { views: [day("2026-01-02", 6), day("2026-01-03", 7), day("2026-01-04", 1)] } } } },
+    {
+      date: "2026-01-04",
+      repos: { r: { github: { views: [day("2026-01-02", 6), day("2026-01-03", 7), day("2026-01-04", 1)] } } },
+    },
   ];
   assert.deepEqual(traffic(snapshots, {}, "r", "views"), {
     "2026-01-02": { count: 6, uniques: 1 },
@@ -45,7 +48,10 @@ test("sumRecent counts the n days up to and including today", () => {
 });
 
 test("sortKeys orders keys at every level", () => {
-  assert.equal(JSON.stringify(sortKeys({ b: 1, a: { d: [{ z: 1, y: 2 }], c: 2 } })), '{"a":{"c":2,"d":[{"y":2,"z":1}]},"b":1}');
+  assert.equal(
+    JSON.stringify(sortKeys({ b: 1, a: { d: [{ z: 1, y: 2 }], c: 2 } })),
+    '{"a":{"c":2,"d":[{"y":2,"z":1}]},"b":1}',
+  );
 });
 
 test("build: public, unarchived repos only; downloads, page views and totals from snapshots", async () => {
@@ -111,7 +117,12 @@ test("channels: current names first, then former ones (string or list)", () => {
   const c = channels({
     artefacts: [
       { distribution: "npm", package: "b", formerly: { package: "a" } },
-      { distribution: "homeassistant_marketplace_integration", asset: "c.zip", domain: "c", formerly: { asset: ["b.zip", "a.zip"] } },
+      {
+        distribution: "homeassistant_marketplace_integration",
+        asset: "c.zip",
+        domain: "c",
+        formerly: { asset: ["b.zip", "a.zip"] },
+      },
       { distribution: "pypi", package: "x", formerly: {} },
       { distribution: "website", goatcounter: "site", formerly: {} },
       { distribution: "github_release", asset: "fw.uf2", formerly: {} },

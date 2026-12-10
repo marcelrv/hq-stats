@@ -10,7 +10,8 @@ export const FAMILIES = LINES;
 export const ORG = config.org;
 
 // A link inside the Usage pages: `path` is relative to where they're mounted (e.g. '/', 'page-views/').
-export const usageHref = (path = "/") => `${import.meta.env.BASE_URL.replace(/\/$/, "")}${config.base}/${path.replace(/^\//, "")}`;
+export const usageHref = (path = "/") =>
+  `${import.meta.env.BASE_URL.replace(/\/$/, "")}${config.base}/${path.replace(/^\//, "")}`;
 
 export type Daily = Record<string, number>;
 export type { CommunityProject, Component, Website } from "./types";
@@ -27,7 +28,12 @@ export const CHANNELS: { id: Channel; label: string; slot: number; note: string 
   { id: "npm", label: "npm", slot: 2, note: "npm registry downloads, including the SignalK app store, CI and mirrors" },
   { id: "pypi", label: "PyPI", slot: 3, note: "PyPI downloads without mirrors (pypistats.org)" },
   { id: "ghcr", label: "Container pulls", slot: 4, note: "GitHub Container Registry pulls" },
-  { id: "releases", label: "Release downloads", slot: 5, note: "downloads of rolling GitHub release assets (download-stats.json)" },
+  {
+    id: "releases",
+    label: "Release downloads",
+    slot: 5,
+    note: "downloads of rolling GitHub release assets (download-stats.json)",
+  },
 ];
 
 export const data = stats;
@@ -41,7 +47,13 @@ export type ChartSpec = {
   type: "bar" | "line";
   stacked?: boolean;
   labels: string[];
-  datasets: { label: string; slot: number; data: (number | null)[]; type?: "bar" | "line"; extra?: (string | null)[] }[];
+  datasets: {
+    label: string;
+    slot: number;
+    data: (number | null)[];
+    type?: "bar" | "line";
+    extra?: (string | null)[];
+  }[];
   yLabel?: string;
 };
 
@@ -229,10 +241,15 @@ function foldVersions<T extends { version: string; value: number }>(rows: T[], l
   const sorted = [...rows].sort((a, b) => byVersion(a.version, b.version));
   if (sorted.length <= limit) return sorted;
   const older = sorted.slice(0, sorted.length - limit + 1);
-  return [{ ...older[0], version: "Older", value: older.reduce((s, r) => s + r.value, 0) }, ...sorted.slice(-(limit - 1))];
+  return [
+    { ...older[0], version: "Older", value: older.reduce((s, r) => s + r.value, 0) },
+    ...sorted.slice(-(limit - 1)),
+  ];
 }
 
-export function hacsVersionSpec(rows: { version: string; downloads: number; last7: number | null }[]): ChartSpec | null {
+export function hacsVersionSpec(
+  rows: { version: string; downloads: number; last7: number | null }[],
+): ChartSpec | null {
   if (!rows.length) return null;
   const folded = foldVersions(
     rows.map((r) => ({ ...r, value: r.downloads })),
@@ -267,5 +284,6 @@ export function haVersionSpec(versions: Record<string, number> | null): ChartSpe
   };
 }
 
-export const fmt = (n: number | null | undefined) => (n == null ? "–" : new Intl.NumberFormat("en-GB").format(Math.round(n)));
+export const fmt = (n: number | null | undefined) =>
+  n == null ? "–" : new Intl.NumberFormat("en-GB").format(Math.round(n));
 export const signed = (n: number | null | undefined) => (n == null ? "" : n > 0 ? `+${n}` : n < 0 ? `${n}` : "±0");

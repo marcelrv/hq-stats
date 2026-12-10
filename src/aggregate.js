@@ -175,7 +175,9 @@ export function byProduct(products, snapshots, legacy = {}) {
     Object.entries(legacy).map(([date, projects]) => [
       date,
       Object.fromEntries(
-        products.map((p) => [p.id, legacyProject(projects, p.id) ?? legacyProject(projects, p.repos[0])]).filter(([, e]) => e),
+        products
+          .map((p) => [p.id, legacyProject(projects, p.id) ?? legacyProject(projects, p.repos[0])])
+          .filter(([, e]) => e),
       ),
     ]),
   );
@@ -203,7 +205,8 @@ async function loadLegacy(file) {
   try {
     const history = await readJson(file);
     const byDate = {};
-    for (const s of history.snapshots) byDate[s.capturedAt.slice(0, 10)] = { ...byDate[s.capturedAt.slice(0, 10)], ...s.projects };
+    for (const s of history.snapshots)
+      byDate[s.capturedAt.slice(0, 10)] = { ...byDate[s.capturedAt.slice(0, 10)], ...s.projects };
     return byDate;
   } catch {
     return {};
@@ -230,7 +233,8 @@ async function pypiDaily(pkg) {
   return daily;
 }
 
-const ghcrPoints = (snapshots, repo) => snapshots.map((s) => [s.date, s.repos[repo]?.ghcr?.total]).filter(([, v]) => Number.isFinite(v));
+const ghcrPoints = (snapshots, repo) =>
+  snapshots.map((s) => [s.date, s.repos[repo]?.ghcr?.total]).filter(([, v]) => Number.isFinite(v));
 
 // A rolling release's running total (release_stats) per snapshot, for each key the config asks for (a tag dropped
 // from it stops counting). Each is its own lifetime counter, so a tag added later, or missing from a snapshot,
@@ -265,7 +269,9 @@ function hacsPoints(snapshots, legacy, repo, zips) {
 }
 
 function hacsVersions(snapshots, repo, zips) {
-  const withAssets = snapshots.filter((s) => s.repos[repo]?.github?.release_assets && !s.repos[repo].github.release_assets.error);
+  const withAssets = snapshots.filter(
+    (s) => s.repos[repo]?.github?.release_assets && !s.repos[repo].github.release_assets.error,
+  );
   const latest = withAssets.at(-1);
   if (!latest) return [];
   const weekAgo = [...withAssets].reverse().find((s) => s.date <= addDays(latest.date, -7));
@@ -303,7 +309,9 @@ function pageViews(snapshots, repo) {
 
 function topPages(snapshots, repo) {
   const latest = [...snapshots].reverse().find((s) => Array.isArray(s.repos[repo]?.goatcounter?.top_pages_30d));
-  return latest ? latest.repos[repo].goatcounter.top_pages_30d.map(({ path: p, title, count }) => ({ path: p, title, count })) : [];
+  return latest
+    ? latest.repos[repo].goatcounter.top_pages_30d.map(({ path: p, title, count }) => ({ path: p, title, count }))
+    : [];
 }
 
 // The platform ratings (`health`) from the latest snapshot that has them, or null.
@@ -469,7 +477,8 @@ export async function aggregate(cfg, { log = console.log, warn = console.warn, l
     const views = ch.goatcounter ? pageViews(snapshots, name) : {};
     const analytics = ch.goatcounter ? `https://${String(ch.goatcounter)}.goatcounter.com/` : null;
     if (ch.goatcounter) {
-      if (latest.repos[name]?.goatcounter?.error) notes.push(`Page views for ${name} unavailable in the latest snapshot.`);
+      if (latest.repos[name]?.goatcounter?.error)
+        notes.push(`Page views for ${name} unavailable in the latest snapshot.`);
       websites.push({
         id: name,
         line: p.line,
@@ -486,7 +495,16 @@ export async function aggregate(cfg, { log = console.log, warn = console.warn, l
     if (orgLine) continue;
 
     const releaseKeys = releaseStatsKeys(ch, org.github, `${org.github}/${repos[0] ?? p.repos[0]}`);
-    const { downloads, totals, fallback } = await channelDownloads({ name, ch, releaseKeys, snapshots, legacy, latest, live, notes });
+    const { downloads, totals, fallback } = await channelDownloads({
+      name,
+      ch,
+      releaseKeys,
+      snapshots,
+      legacy,
+      latest,
+      live,
+      notes,
+    });
 
     const stars = seriesFromSnapshots(
       snapshots,

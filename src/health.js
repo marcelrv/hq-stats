@@ -13,7 +13,8 @@
 
 import { get } from "./http.js";
 
-export const HASSFEST_RULES = "https://raw.githubusercontent.com/home-assistant/core/HEAD/script/hassfest/quality_scale.py";
+export const HASSFEST_RULES =
+  "https://raw.githubusercontent.com/home-assistant/core/HEAD/script/hassfest/quality_scale.py";
 export const SIGNALK_REGISTRY = "https://signalk.org/signalk-plugin-registry/index.json";
 export const TIERS = ["bronze", "silver", "gold", "platinum"];
 const DONE = new Set(["done", "exempt"]);
@@ -21,7 +22,8 @@ const DONE = new Set(["done", "exempt"]);
 // Each rule's tier, from hassfest's `Rule("<name>", ScaledQualityScaleTiers.<TIER>, ...)` list.
 export function parseHassfestRules(source) {
   const rules = {};
-  for (const [, name, tier] of source.matchAll(/Rule\(\s*"([^"]+)",\s*ScaledQualityScaleTiers\.(\w+)/g)) rules[name] = tier.toLowerCase();
+  for (const [, name, tier] of source.matchAll(/Rule\(\s*"([^"]+)",\s*ScaledQualityScaleTiers\.(\w+)/g))
+    rules[name] = tier.toLowerCase();
   if (!Object.keys(rules).length) throw new Error("no rules found in hassfest's quality_scale.py");
   return rules;
 }
@@ -70,7 +72,11 @@ async function homeAssistant(org, repo, domain, rules) {
   } catch {
     // no self-assessment: only the declared level
   }
-  const out = { domain, declared, assessment_url: yaml ? `https://github.com/${org}/${repo}/blob/HEAD/${dir}/quality_scale.yaml` : null };
+  const out = {
+    domain,
+    declared,
+    assessment_url: yaml ? `https://github.com/${org}/${repo}/blob/HEAD/${dir}/quality_scale.yaml` : null,
+  };
   if (yaml && rules) Object.assign(out, assess(rules, parseQualityScale(yaml)));
   return out;
 }
@@ -111,7 +117,9 @@ export async function healthSources(products) {
 // A product's health entry, or null when it has nothing a platform rates.
 export async function productHealth(org, repo, product, sources) {
   const out = {};
-  const integration = product.artefacts.find((a) => a.distribution === "homeassistant_marketplace_integration" && a.domain);
+  const integration = product.artefacts.find(
+    (a) => a.distribution === "homeassistant_marketplace_integration" && a.domain,
+  );
   if (integration) {
     const rules = sources.rules && !sources.rules.error ? sources.rules : null;
     try {

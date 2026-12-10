@@ -99,7 +99,9 @@ test("build: a releases channel from each tag's running total, summed across tag
   };
   await mkdir(path.join(dir, "data", "stats"), { recursive: true });
   for (const [date, rs] of Object.entries(snaps)) {
-    const snapshot = { repos: { data: { github: { stars: 1, views: [], clones: [], release_assets: {} }, release_stats: rs } } };
+    const snapshot = {
+      repos: { data: { github: { stars: 1, views: [], clones: [], release_assets: {} }, release_stats: rs } },
+    };
     await writeFile(path.join(dir, "data", "stats", `${date}.json`), JSON.stringify(snapshot));
   }
   const quiet = () => {};
@@ -156,14 +158,19 @@ test("collect: another repo's tags are keyed by repo, and a private repo is left
 test("build: any tag name, `constructor` included", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "hq-stats-"));
   await writeFile(path.join(dir, "hq.toml"), '[org]\ngithub = "me"\n');
-  await writeFile(path.join(dir, "products.toml"), '[data]\nartefacts.release_stats = { tags = ["constructor", "error"] }\n');
+  await writeFile(
+    path.join(dir, "products.toml"),
+    '[data]\nartefacts.release_stats = { tags = ["constructor", "error"] }\n',
+  );
   await mkdir(path.join(dir, "data", "stats"), { recursive: true });
   for (const [date, n] of [
     ["2026-01-01", 10],
     ["2026-01-02", 12],
   ]) {
     const rs = { constructor: { total: n }, error: { total: n } };
-    const snapshot = { repos: { data: { github: { stars: 1, views: [], clones: [], release_assets: {} }, release_stats: rs } } };
+    const snapshot = {
+      repos: { data: { github: { stars: 1, views: [], clones: [], release_assets: {} }, release_stats: rs } },
+    };
     await writeFile(path.join(dir, "data", "stats", `${date}.json`), JSON.stringify(snapshot));
   }
   const quiet = () => {};
@@ -174,11 +181,17 @@ test("build: any tag name, `constructor` included", async () => {
 
 test("collect: no release stats from a repo whose own lookup failed and that can't be confirmed public; a tag named error is no error", async () => {
   const cfg = {
-    ...fromLayout({ hq: { org: { github: "me" } }, products: { data: { artefacts: { release_stats: { tags: ["error"] } } } } }),
+    ...fromLayout({
+      hq: { org: { github: "me" } },
+      products: { data: { artefacts: { release_stats: { tags: ["error"] } } } },
+    }),
     dataDir: await mkdtemp(path.join(tmpdir(), "hq-stats-")),
   };
   const routes = {
-    [`${API}/releases/tags/error`]: { tag_name: "error", assets: [{ id: 1, name: "download-stats.json", download_count: 0 }] },
+    [`${API}/releases/tags/error`]: {
+      tag_name: "error",
+      assets: [{ id: 1, name: "download-stats.json", download_count: 0 }],
+    },
     [`${API}/releases/assets/1`]: JSON.stringify({ totals: { files: { a: 5 } } }),
   };
   process.env.GITHUB_TOKEN ??= "t";
@@ -210,7 +223,9 @@ test("build: a tag dropped from the config stops counting", async () => {
     ["2026-01-02", 110, 220],
   ]) {
     const rs = { a: { total: a }, b: { total: b } };
-    const snapshot = { repos: { data: { github: { stars: 1, views: [], clones: [], release_assets: {} }, release_stats: rs } } };
+    const snapshot = {
+      repos: { data: { github: { stars: 1, views: [], clones: [], release_assets: {} }, release_stats: rs } },
+    };
     await writeFile(path.join(dir, "data", "stats", `${date}.json`), JSON.stringify(snapshot));
   }
   const quiet = () => {};
