@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, test } from "node:test";
 import { aggregate } from "../src/aggregate.js";
-import { collect, releaseStats } from "../src/collect.js";
+import { collect, releaseStats, releaseStatsKeys } from "../src/collect.js";
 import { channels, fromLayout, loadConfig, reposTomlToLayout } from "../src/config.js";
 
 const API = "https://api.github.com/repos/me/data";
@@ -301,9 +301,9 @@ test("collect: a failed repo check is an error per tag, keyed by the artefact; a
   try {
     const r = await collect(cfg, { today: "2026-01-01", log: () => {} });
     assert.deepEqual(r.snapshot.repos.data.release_stats, {
-      "flaky:latest": { error: "repo lookup failed: HTTP 403" },
+      "artefacts.flaky:latest": { error: "repo lookup failed: HTTP 403" },
     });
-    assert.ok(r.errors.includes("data.release_stats.flaky:latest"));
+    assert.ok(r.errors.includes("data.release_stats.artefacts.flaky:latest"));
     const skipped = warned.filter((m) => m.includes("artefacts.hidden"));
     assert.equal(skipped.length, 1);
     assert.ok(!skipped[0].includes("me/hidden"));
@@ -335,4 +335,48 @@ test("build: a tag listed twice counts once", async () => {
   const [c] = (await aggregate(loadConfig({ config: dir }), { live: false, log: quiet, warn: quiet })).components;
   assert.deepEqual(c.downloads.releases, { "2026-01-02": 10 });
   assert.deepEqual(c.kpis.totals, { releases: 110 });
+});
+
+test("release keys: the first configured repo's tags bare, another repo's by name, case-insensitive", () => {
+  const ch = channels(
+    fromLayout({
+      hq: { org: { github: "me" } },
+      products: {
+        data: {
+          repos: ["data", "site"],
+          artefacts: {
+            release_stats: ["latest"],
+            same: { distribution: "release_stats", tags: ["latest"], repo: "Me/DATA" },
+            site: { distribution: "release_stats", tags: ["latest"], repo: "Site" },
+          },
+        },
+      },
+    }).products[0],
+  );
+  assert.deepEqual(releaseStatsKeys(ch, "me", "me/data"), ["latest", "me/site:latest"]);
+});
+
+test("collect: with the first repo private, its release stats are skipped, not read from the next repo", async () => {
+  const cfg = {
+    ...fromLayout({
+      hq: { org: { github: "me" } },
+      products: { data: { repos: ["hidden", "data"], artefacts: { release_stats: ["latest"] } } },
+    }),
+    dataDir: await mkdtemp(path.join(tmpdir(), "hq-stats-")),
+  };
+  const calls = mockGithub({
+    "https://api.github.com/repos/me/hidden": { private: true },
+    [API]: { private: false },
+    [`${API}/releases?per_page=100`]: [],
+  });
+  process.env.GITHUB_TOKEN ??= "t";
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    const r = await collect(cfg, { today: "2026-01-01", log: () => {} });
+    assert.equal(r.snapshot.repos.data.release_stats, undefined);
+    assert.ok(!calls.some((c) => c.url.includes("/releases/tags/")));
+  } finally {
+    console.warn = warn;
+  }
 });

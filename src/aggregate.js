@@ -494,7 +494,7 @@ export async function aggregate(cfg, { log = console.log, warn = console.warn, l
     }
     if (orgLine) continue;
 
-    const releaseKeys = releaseStatsKeys(ch, org.github, `${org.github}/${repos[0] ?? p.repos[0]}`);
+    const releaseKeys = releaseStatsKeys(ch, org.github, `${org.github}/${p.repos[0]}`);
     const { downloads, totals, fallback } = await channelDownloads({
       name,
       ch,

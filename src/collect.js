@@ -91,13 +91,19 @@ async function communityGithub(fullName, token) {
 
 export const STATS_ASSET = "download-stats.json";
 
-// Where a release_stats artefact's releases are, as owner/name: `home` (the product's first public repo, a community
-// project's own) unless it names a `repo`, which without an owner is the same owner's.
+// Where a release_stats artefact's releases are, as owner/name: `home` (the product's first repo as configured, so
+// its tags' keys keep one meaning across snapshots; a community project's own) unless it names a `repo`, which
+// without an owner is the same owner's.
 export const releaseStatsRepo = (repo, owner, home) => (!repo ? home : repo.includes("/") ? repo : `${owner}/${repo}`);
 
-// A release's key under `release_stats`: its tag, or `owner/name:tag` for a repo other than `home`. A `:` can't be
-// in a tag (git ref names exclude it) nor in a repo's name, so keys never collide.
-export const releaseStatsKey = (fullName, home, tag) => (fullName === home ? tag : `${fullName}:${tag}`);
+// GitHub's owner and repo names are case-insensitive.
+const sameRepo = (a, b) => a.toLowerCase() === b.toLowerCase();
+
+// A release's key under `release_stats`: its tag, or `owner/name:tag` (lower case) for a repo other than `home`. A
+// `:` can't be in a tag (git ref names exclude it) nor in a repo's name, so keys never collide. A failed check of a
+// repo is keyed `artefacts.<name>:<tag>` instead: `artefacts.` isn't a valid GitHub owner, so that can't collide either.
+export const releaseStatsKey = (fullName, home, tag) =>
+  sameRepo(fullName, home) ? tag : `${fullName.toLowerCase()}:${tag}`;
 
 // Every key the config asks for, each once: what `build` reads, so a tag dropped from the config stops counting and
 // a tag listed twice counts once.
@@ -275,10 +281,10 @@ export async function collect(cfg, { today = new Date().toISOString().slice(0, 1
   const health = await healthSources(cfg.products);
 
   const out = { collected_at: new Date().toISOString().replace(/\.\d+Z$/, "+00:00"), repos: {} };
-  // The channels a product or community project publishes to, onto its snapshot entry. `home` is its repo as
-  // owner/name, for release stats without a `repo` of their own; it's known to be public only when its own GitHub
-  // lookup (on `entry.github`) succeeded.
-  const addChannels = async (entry, ch, owner, home, label) => {
+  // The channels a product or community project publishes to, onto its snapshot entry. `home` is the repo, as
+  // owner/name, for release stats without a `repo` of their own; `homePublic`, whether this run has already found it
+  // public. `label` names the product or project in logs.
+  const addChannels = async (entry, ch, owner, { home, homePublic, label }) => {
     if (ch.npm.length) entry.npm = await safe(() => summed(npm, ch.npm));
     if (ch.pypi.length) entry.pypi = await safe(() => summed(pypi, ch.pypi));
     if (ch.ghcr.length) entry.ghcr = await safe(() => summed((image) => ghcr(owner, image), ch.ghcr));
@@ -289,12 +295,12 @@ export async function collect(cfg, { today = new Date().toISOString().slice(0, 1
         const fullName = releaseStatsRepo(repo, owner, home);
         // Read only from a repo confirmed public. A private one is left out, and no log names it (public repos' Actions
         // logs are public); a failed check is an error per tag, keyed by the artefact rather than the repo.
-        if (fullName !== home || !entry.github || entry.github.error) {
+        if (!homePublic || !sameRepo(fullName, home)) {
           let visible;
           try {
             visible = await isPublic(fullName, token, `${label} artefacts.${name}`);
           } catch (e) {
-            for (const tag of tags) stats[`${name}:${tag}`] = { error: `repo lookup failed: ${e.message}` };
+            for (const tag of tags) stats[`artefacts.${name}:${tag}`] = { error: `repo lookup failed: ${e.message}` };
             continue;
           }
           if (!visible) {
@@ -325,7 +331,11 @@ export async function collect(cfg, { today = new Date().toISOString().slice(0, 1
     const rated = await productHealth(org.github, homeName, product, health);
     if (rated) home.health = rated;
     const ch = channels(product);
-    await addChannels(home, ch, org.github, `${org.github}/${homeName}`, product.id);
+    await addChannels(home, ch, org.github, {
+      home: `${org.github}/${product.repos[0]}`,
+      homePublic: homeName === product.repos[0] && !home.github.error,
+      label: product.id,
+    });
     if (ch.goatcounter) {
       home.goatcounter = gcToken
         ? await safe(() => goatcounter(ch.goatcounter, gcToken, today))
@@ -339,7 +349,11 @@ export async function collect(cfg, { today = new Date().toISOString().slice(0, 1
     const gh = await safe(() => communityGithub(e.repo, token));
     if (gh === null) continue;
     const entry = { github: gh };
-    await addChannels(entry, channels(e), e.repo.split("/")[0], e.repo, `community.${e.id}`);
+    await addChannels(entry, channels(e), e.repo.split("/")[0], {
+      home: e.repo,
+      homePublic: !gh.error,
+      label: `community.${e.id}`,
+    });
     out.community[e.id] = entry;
   }
 
