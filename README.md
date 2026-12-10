@@ -159,7 +159,10 @@ import { usageSidebar } from "@rhizomatics/hq-stats/sidebar";
 const options = { config: ".." }; // the directory with hq.toml; also: stats (path to stats.json), base (default 'usage')
 
 export default defineConfig({
-  integrations: [starlight({ title: "My Org", sidebar: [{ label: "Usage", items: usageSidebar(options) }] }), hqStats(options)],
+  integrations: [
+    starlight({ title: "My Org", sidebar: [{ label: "Usage", items: usageSidebar(options) }] }),
+    hqStats(options),
+  ],
 });
 ```
 

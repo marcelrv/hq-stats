@@ -22,5 +22,10 @@ export function usageSidebar(options = {}) {
     }))
     .filter((g) => g.items.length);
   const others = community.length ? [{ label: "Community", link: link("community/") }] : [];
-  return [{ label: "Downloads", link: link() }, { label: "Page views", link: link("page-views/") }, ...groups, ...others];
+  return [
+    { label: "Downloads", link: link() },
+    { label: "Page views", link: link("page-views/") },
+    ...groups,
+    ...others,
+  ];
 }

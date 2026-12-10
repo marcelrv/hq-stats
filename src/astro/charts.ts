@@ -13,7 +13,17 @@ import {
 } from "chart.js";
 import type { ChartSpec } from "./usage";
 
-Chart.register(BarController, BarElement, LineController, LineElement, PointElement, CategoryScale, LinearScale, Tooltip, Legend);
+Chart.register(
+  BarController,
+  BarElement,
+  LineController,
+  LineElement,
+  PointElement,
+  CategoryScale,
+  LinearScale,
+  Tooltip,
+  Legend,
+);
 
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
@@ -114,7 +124,9 @@ export function renderCharts() {
   for (const figure of document.querySelectorAll<HTMLElement>("[data-chart]")) {
     if (figure.dataset.ready) continue;
     figure.dataset.ready = "true";
-    const views: Record<string, ChartSpec> = JSON.parse(figure.querySelector('script[type="application/json"]')!.textContent!);
+    const views: Record<string, ChartSpec> = JSON.parse(
+      figure.querySelector('script[type="application/json"]')!.textContent!,
+    );
     const canvas = figure.querySelector("canvas")!;
     let current = Object.keys(views)[0];
     let chart = new Chart(canvas, config(views[current]));
@@ -130,6 +142,9 @@ export function renderCharts() {
       });
     }
     // Starlight's theme switch changes data-theme; colours come from CSS, so redraw.
-    new MutationObserver(redraw).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    new MutationObserver(redraw).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
   }
 }
