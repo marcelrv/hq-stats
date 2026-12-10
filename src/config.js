@@ -126,9 +126,19 @@ export function loadConfig({ config, data, legacy, out, warn = console.warn } = 
 }
 
 function artefact(name, value, inherited, where) {
+  // release_stats takes its tags as the shorthand: one tag, or a list of them.
+  const releaseStats = (isTable(value) ? (value.distribution ?? name) : name) === "release_stats";
+  if (releaseStats && !isTable(value)) value = { tags: value };
   if (typeof value !== "string" && !isTable(value))
     throw new Error(`${where}: artefacts.${name} should be a package name or a table`);
   const a = typeof value === "string" ? { package: value } : { ...value };
+  if (releaseStats) {
+    const tags = asList(a.tags);
+    if (!tags.length || !tags.every((t) => typeof t === "string" && t))
+      throw new Error(`${where}: artefacts.${name} needs tags, a release tag or a list of them`);
+    if (a.repo !== undefined && (typeof a.repo !== "string" || !a.repo))
+      throw new Error(`${where}: artefacts.${name}: repo should be a repo name, or owner/name`);
+  }
   return {
     ...a,
     name,
@@ -229,7 +239,7 @@ export function channels(entry) {
       // download-stats.json asset. `repo` defaults to the product's first public repo (a community project's own).
       case "release_stats": {
         const tags = asList(a.tags);
-        if (tags.length) c.releaseStats.push({ tags, repo: a.repo ?? null });
+        if (tags.length) c.releaseStats.push({ name: a.name, tags, repo: a.repo ?? null });
         break;
       }
       default:

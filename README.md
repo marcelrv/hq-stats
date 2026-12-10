@@ -112,11 +112,13 @@ package name. hq-stats counts these distributions and ignores any others:
 --clobber`), which restarts GitHub's own download count. Each release listed in `tags` keeps its running totals in
 a `download-stats.json` asset, written by your publishing workflow just before it replaces the files (format and
 an example script in [docs/data-format.md](docs/data-format.md#release-download-stats-download-statsjson)).
-`repo` is where the releases are, default the product's first repo:
+`repo` is where the releases are, default the product's first repo; another repo is only read when it's public.
+A tag, or a list of them, is the shorthand:
 
 ```toml
 [signalk-router-data]
-artefacts.release_stats = { tags = ["nws-currents-latest", "dcsm-currents-latest"] }
+artefacts.release_stats = ["nws-currents-latest", "dcsm-currents-latest"]
+# or: artefacts.release_stats = { tags = [...], repo = "other-repo" }
 ```
 
 A product that's been renamed keeps its history with `formerly`. Each field takes one name or a list:

@@ -91,10 +91,6 @@ async function communityGithub(fullName, token) {
 
 export const STATS_ASSET = "download-stats.json";
 
-// One rolling release's running totals: its download-stats.json, by tag rather than from the latest-100 list (a
-// rolling release can fall out of it). The file is written just before the release's assets are replaced, so the
-// downloads since then are added live: an asset still with the id the file recorded has `download_count` now and
-// had `assets[name].count` when the file's totals were written, which include that count.
 // Where a release_stats artefact's releases are, as owner/name: `home` (the product's first public repo, a community
 // project's own) unless it names a `repo`, which without an owner is the same owner's.
 export const releaseStatsRepo = (repo, owner, home) => (!repo ? home : repo.includes("/") ? repo : `${owner}/${repo}`);
@@ -103,24 +99,39 @@ export const releaseStatsRepo = (repo, owner, home) => (!repo ? home : repo.incl
 // in a tag (git ref names exclude it) nor in a repo's name, so keys never collide.
 export const releaseStatsKey = (fullName, home, tag) => (fullName === home ? tag : `${fullName}:${tag}`);
 
-// Every key the config asks for, in order: what `build` reads, so a tag dropped from the config stops counting.
-export const releaseStatsKeys = (ch, owner, home) =>
-  ch.releaseStats.flatMap(({ tags, repo }) =>
-    tags.map((tag) => releaseStatsKey(releaseStatsRepo(repo, owner, home), home, tag)),
-  );
+// Every key the config asks for, each once: what `build` reads, so a tag dropped from the config stops counting and
+// a tag listed twice counts once.
+export const releaseStatsKeys = (ch, owner, home) => [
+  ...new Set(
+    ch.releaseStats.flatMap(({ tags, repo }) =>
+      tags.map((tag) => releaseStatsKey(releaseStatsRepo(repo, owner, home), home, tag)),
+    ),
+  ),
+];
 
-// Whether a repo can be read and is public. False on any failure: nothing is recorded from a repo not known to be.
+// Whether a repo is public: true, or false when it's private or can't be seen (GitHub answers 404 for a private repo
+// the token can't read). Any other failure (rate limit, server error, network) throws, so it can be recorded.
 export async function isPublic(fullName, token) {
   try {
     const info = await get(`https://api.github.com/repos/${fullName}`, {
       headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
     });
     return info.private === false;
-  } catch {
-    return false;
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 404) return false;
+    throw e;
   }
 }
 
+// The stats file, its backup or any other download-stats*.json: bookkeeping, never counted as downloads (reading
+// the file through the API may itself count as one).
+export const isStatsFile = (name) => /^download-stats.*\.json$/.test(name);
+
+// One rolling release's running totals: its download-stats.json, by tag rather than from the latest-100 list (a
+// rolling release can fall out of it), plus the downloads since the file was written (`live`). The file is written
+// just before the release's assets are replaced, so the assets live now are mostly new ones: an asset whose id the
+// file doesn't know adds its whole `download_count` (the next write adds the same to the totals); one it does know
+// (not replaced since) adds `download_count` minus the `count` recorded, which the totals already include.
 export async function releaseStats(fullName, tag, token) {
   const headers = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" };
   const base = `https://api.github.com/repos/${fullName}`;
@@ -143,16 +154,32 @@ export async function releaseStats(fullName, tag, token) {
   );
   const totals = stats?.totals?.files;
   if (!isTable(totals)) throw new Error(`${STATS_ASSET} in release ${tag} has no totals.files`);
-  const files = Object.fromEntries(Object.entries(totals).filter(([, n]) => Number.isFinite(n)));
+  // Null prototype: asset names are arbitrary, `constructor` included.
+  const files = Object.assign(
+    Object.create(null),
+    Object.fromEntries(Object.entries(totals).filter(([name, n]) => Number.isFinite(n) && !isStatsFile(name))),
+  );
+  const known = new Map(
+    Object.entries(isTable(stats.assets) ? stats.assets : {})
+      .filter(([, seen]) => Number.isFinite(seen?.count))
+      .map(([name, seen]) => [seen.id, { name, count: seen.count }]),
+  );
   let live = 0;
-  for (const [name, seen] of Object.entries(isTable(stats.assets) ? stats.assets : {})) {
-    const now = assets.find((a) => a.id === seen?.id);
-    const added = now && Number.isFinite(seen.count) ? Math.max(0, now.download_count - seen.count) : 0;
+  for (const a of assets) {
+    if (isStatsFile(a.name) || !Number.isFinite(a.download_count)) continue;
+    const seen = known.get(a.id);
+    const added = seen ? Math.max(0, a.download_count - seen.count) : a.download_count;
     if (!added) continue;
+    const name = seen?.name ?? a.name;
     files[name] = (files[name] ?? 0) + added;
     live += added;
   }
-  return { updated: stats.updated ?? null, files, total: Object.values(files).reduce((a, b) => a + b, 0), live };
+  return {
+    updated: stats.updated ?? null,
+    files: { ...files },
+    total: Object.values(files).reduce((n, c) => n + c, 0),
+    live,
+  };
 }
 
 // Community entries that are projects (not blogs) with a GitHub repo.
@@ -250,25 +277,36 @@ export async function collect(cfg, { today = new Date().toISOString().slice(0, 1
   // The channels a product or community project publishes to, onto its snapshot entry. `home` is its repo as
   // owner/name, for release stats without a `repo` of their own; it's known to be public only when its own GitHub
   // lookup (on `entry.github`) succeeded.
-  const addChannels = async (entry, ch, owner, home) => {
+  const addChannels = async (entry, ch, owner, home, label) => {
     if (ch.npm.length) entry.npm = await safe(() => summed(npm, ch.npm));
     if (ch.pypi.length) entry.pypi = await safe(() => summed(pypi, ch.pypi));
     if (ch.ghcr.length) entry.ghcr = await safe(() => summed((image) => ghcr(owner, image), ch.ghcr));
     if (ch.haDomains.length && !haInstalls.error) entry.ha_installs = haTotal(haInstalls, ch.haDomains);
     if (ch.releaseStats.length) {
       const stats = Object.create(null);
-      for (const { tags, repo } of ch.releaseStats) {
+      for (const { name, tags, repo } of ch.releaseStats) {
         const fullName = releaseStatsRepo(repo, owner, home);
-        // Read only from a repo confirmed public; otherwise left out without its name, like any private repo.
-        const confirmed = fullName === home && entry.github && !entry.github.error;
-        if (!confirmed && !(await isPublic(fullName, token))) {
-          console.warn(`hq-stats: release_stats repo ${fullName} isn't public (or can't be read); skipped`);
-          continue;
+        // Read only from a repo confirmed public. A private one is left out, and no log names it (public repos' Actions
+        // logs are public); a failed check is an error per tag, keyed by the artefact rather than the repo.
+        if (fullName !== home || !entry.github || entry.github.error) {
+          let visible;
+          try {
+            visible = await isPublic(fullName, token);
+          } catch (e) {
+            for (const tag of tags) stats[`${name}:${tag}`] = { error: `repo lookup failed: ${e.message}` };
+            continue;
+          }
+          if (!visible) {
+            console.warn(`hq-stats: ${label} artefacts.${name}: its repo isn't public or can't be seen; skipped`);
+            continue;
+          }
         }
-        for (const tag of tags)
-          stats[releaseStatsKey(fullName, home, tag)] = await safe(() => releaseStats(fullName, tag, token));
+        for (const tag of tags) {
+          const key = releaseStatsKey(fullName, home, tag);
+          if (!(key in stats)) stats[key] = await safe(() => releaseStats(fullName, tag, token));
+        }
       }
-      if (Object.keys(stats).length) entry.release_stats = stats;
+      if (Object.keys(stats).length) entry.release_stats = { ...stats };
     }
   };
   for (const product of cfg.products) {
@@ -286,7 +324,7 @@ export async function collect(cfg, { today = new Date().toISOString().slice(0, 1
     const rated = await productHealth(org.github, homeName, product, health);
     if (rated) home.health = rated;
     const ch = channels(product);
-    await addChannels(home, ch, org.github, `${org.github}/${homeName}`);
+    await addChannels(home, ch, org.github, `${org.github}/${homeName}`, product.id);
     if (ch.goatcounter) {
       home.goatcounter = gcToken
         ? await safe(() => goatcounter(ch.goatcounter, gcToken, today))
@@ -300,7 +338,7 @@ export async function collect(cfg, { today = new Date().toISOString().slice(0, 1
     const gh = await safe(() => communityGithub(e.repo, token));
     if (gh === null) continue;
     const entry = { github: gh };
-    await addChannels(entry, channels(e), e.repo.split("/")[0], e.repo);
+    await addChannels(entry, channels(e), e.repo.split("/")[0], e.repo, `community.${e.id}`);
     out.community[e.id] = entry;
   }
 

@@ -32,12 +32,13 @@ aggregate turns them into series.
       "ha_installs": 96, // Home Assistant installs reporting the integration
       "release_stats": {
         // from 0.5.0: per tag of a release_stats artefact, from its download-stats.json (below); a tag in another
-        // repo than this one is keyed "<owner>/<repo>:<tag>", and only read when that repo is public
+        // repo than this one is keyed "<owner>/<repo>:<tag>", and only read when that repo is public. When checking
+        // that failed, each of its tags is { "error" } under "<artefact name>:<tag>"
         "<tag>": {
           "updated": "2026-11-22T21:10:03Z", // when the file was written
           "files": { "<asset name>": 87 }, // lifetime downloads per file: the file's totals plus `live`
           "total": 130,
-          "live": 7, // downloads since the file was written, of assets it knows by id
+          "live": 7, // downloads since the file was written (below)
         },
       },
       "health": {
@@ -105,10 +106,14 @@ upload. `hq-stats collect` reads it for every tag of a `release_stats` artefact.
 
 - `totals.files` is what hq-stats uses: each file's downloads over all its uploads, **including** the
   `assets[name].count` of the asset live when the file was written.
-- `assets` lets hq-stats add the downloads since: an asset still in the release with the id recorded for it adds
-  its `download_count` minus `count`. An asset replaced since then is counted when the file is next written.
-- How to update it: for each asset, add its `download_count` minus the `count` recorded for the same id, or its
-  whole `download_count` when its id is new (the file was replaced); then record each asset's id and count.
+- `assets` lets hq-stats add the downloads since the file was written. Uploading replaces the assets just after,
+  so most have new ids: an asset whose id isn't in `assets` adds its whole `download_count` (under its own name),
+  and one whose id is (not replaced since) adds its `download_count` minus `count` (under the name recorded).
+- Files named `download-stats*.json` (the file itself, a backup) are bookkeeping: never counted, in `totals.files`
+  or live. Reading the file through the API may count as a download of it.
+- How to update it: for each asset except those, add its `download_count` minus the `count` recorded for the same
+  id, or its whole `download_count` when its id is new (the file was replaced); then record each asset's id and
+  count.
   [release_download_stats.py](https://github.com/marcelrv/signalk-router-data/blob/main/scripts/release_download_stats.py)
   does this in stdlib Python with the `gh` CLI, run by the workflow just before `gh release upload --clobber`.
 

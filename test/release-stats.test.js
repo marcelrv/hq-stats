@@ -36,18 +36,37 @@ const stats = {
 const release = (assets) => ({ tag_name: "nws-latest", assets });
 const statsAsset = { id: 99, name: "download-stats.json", download_count: 4 };
 
-test("releaseStats: totals plus the live downloads of assets the file still knows by id", async () => {
+test("releaseStats: totals plus the live downloads, by asset id", async () => {
   const calls = mockGithub({
     [`${API}/releases/tags/nws-latest`]: release([
-      statsAsset,
-      { id: 11, name: "a.grb2", download_count: 10 }, // same asset as at the snapshot: 7 more since
-      { id: 21, name: "b.grb2", download_count: 2 }, // replaced after the snapshot: already counted up to 7
+      statsAsset, // bookkeeping, never counted
+      { id: 98, name: "download-stats.bak.json", download_count: 2 },
+      { id: 11, name: "a.grb2", download_count: 10 }, // same asset as when the file was written: 7 more since
+      { id: 21, name: "b.grb2", download_count: 2 }, // replaced since (the usual case after an upload): all 2 are new
     ]),
     [`${API}/releases/assets/99`]: JSON.stringify(stats),
   });
   const r = await releaseStats("me/data", "nws-latest", "t");
-  assert.deepEqual(r, { updated: "2026-11-22T21:10:03Z", files: { "a.grb2": 87, "b.grb2": 43 }, total: 130, live: 7 });
+  assert.deepEqual(r, {
+    updated: "2026-11-22T21:10:03Z",
+    files: { "a.grb2": 87, "b.grb2": 45 },
+    total: 132,
+    live: 9,
+  });
   assert.equal(calls[1].accept, "application/octet-stream");
+});
+
+test("releaseStats: stats files in the totals are left out; any asset name, `constructor` included", async () => {
+  mockGithub({
+    [`${API}/releases/tags/nws-latest`]: release([statsAsset, { id: 31, name: "constructor", download_count: 4 }]),
+    [`${API}/releases/assets/99`]: JSON.stringify({
+      totals: { files: { "a.grb2": 80, "download-stats.json": 5 } },
+      assets: { constructor: { id: 31, count: 1 } },
+    }),
+  });
+  const r = await releaseStats("me/data", "nws-latest", "t");
+  assert.deepEqual(r.files, { "a.grb2": 80, constructor: 3 });
+  assert.equal(r.total, 83);
 });
 
 test("releaseStats: an asset whose count went down (or is unknown) adds nothing", async () => {
@@ -81,9 +100,26 @@ test("config: release_stats artefacts, and repos.toml's release_stats field", ()
     },
   });
   assert.deepEqual(channels(model.products[0]).releaseStats, [
-    { tags: ["nws-latest", "dcsm-latest"], repo: null },
-    { tags: ["x"], repo: "other" },
+    { name: "release_stats", tags: ["nws-latest", "dcsm-latest"], repo: null },
+    { name: "extra", tags: ["x"], repo: "other" },
   ]);
+  // The shorthand: a tag or a list of them.
+  const short = fromLayout({
+    hq: { org: { github: "me" } },
+    products: { data: { artefacts: { release_stats: "one", more: { distribution: "release_stats", tags: ["a"] } } } },
+  });
+  assert.deepEqual(
+    channels(short.products[0]).releaseStats.map((r) => r.tags),
+    [["one"], ["a"]],
+  );
+  const list = fromLayout({
+    hq: { org: { github: "me" } },
+    products: { data: { artefacts: { release_stats: ["a", "b"] } } },
+  });
+  assert.deepEqual(channels(list.products[0]).releaseStats[0].tags, ["a", "b"]);
+  const bad = (artefacts) => () => fromLayout({ hq: { org: { github: "me" } }, products: { data: { artefacts } } });
+  assert.throws(bad({ release_stats: { repo: "x" } }), /artefacts\.release_stats needs tags/);
+  assert.throws(bad({ release_stats: { tags: ["a"], repo: 3 } }), /repo should be a repo name/);
   const { products } = reposTomlToLayout({ org: { github: "me" }, repos: { data: { release_stats: ["nws-latest"] } } });
   assert.deepEqual(products.data.artefacts, { release_stats: { tags: ["nws-latest"] } });
 });
@@ -225,6 +261,73 @@ test("build: a tag dropped from the config stops counting", async () => {
     const rs = { a: { total: a }, b: { total: b } };
     const snapshot = {
       repos: { data: { github: { stars: 1, views: [], clones: [], release_assets: {} }, release_stats: rs } },
+    };
+    await writeFile(path.join(dir, "data", "stats", `${date}.json`), JSON.stringify(snapshot));
+  }
+  const quiet = () => {};
+  const [c] = (await aggregate(loadConfig({ config: dir }), { live: false, log: quiet, warn: quiet })).components;
+  assert.deepEqual(c.downloads.releases, { "2026-01-02": 10 });
+  assert.deepEqual(c.kpis.totals, { releases: 110 });
+});
+
+test("collect: a failed repo check is an error per tag, keyed by the artefact; a private repo's name isn't logged", async () => {
+  const cfg = {
+    ...fromLayout({
+      hq: { org: { github: "me" } },
+      products: {
+        data: {
+          artefacts: {
+            flaky: { distribution: "release_stats", tags: ["latest"], repo: "flaky" },
+            hidden: { distribution: "release_stats", tags: ["latest"], repo: "hidden" },
+          },
+        },
+      },
+    }),
+    dataDir: await mkdtemp(path.join(tmpdir(), "hq-stats-")),
+  };
+  const routes = { [API]: { private: false }, [`${API}/releases?per_page=100`]: [] };
+  mockGithub(routes);
+  const fetch404 = globalThis.fetch;
+  globalThis.fetch = async (url, init) =>
+    url === "https://api.github.com/repos/me/flaky"
+      ? new Response('{"message":"API rate limit exceeded"}', { status: 403 })
+      : url === "https://api.github.com/repos/me/hidden"
+        ? new Response(JSON.stringify({ private: true }))
+        : fetch404(url, init);
+  process.env.GITHUB_TOKEN ??= "t";
+  const warned = [];
+  const warn = console.warn;
+  console.warn = (m) => warned.push(String(m));
+  try {
+    const r = await collect(cfg, { today: "2026-01-01", log: () => {} });
+    assert.deepEqual(r.snapshot.repos.data.release_stats, {
+      "flaky:latest": { error: "repo lookup failed: HTTP 403" },
+    });
+    assert.ok(r.errors.includes("data.release_stats.flaky:latest"));
+    const skipped = warned.filter((m) => m.includes("artefacts.hidden"));
+    assert.equal(skipped.length, 1);
+    assert.ok(!skipped[0].includes("me/hidden"));
+  } finally {
+    console.warn = warn;
+  }
+});
+
+test("build: a tag listed twice counts once", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "hq-stats-"));
+  await writeFile(path.join(dir, "hq.toml"), '[org]\ngithub = "me"\n');
+  await writeFile(
+    path.join(dir, "products.toml"),
+    '[data]\nartefacts.release_stats = ["a", "a"]\nartefacts.again = { distribution = "release_stats", tags = ["a"], repo = "data" }\n',
+  );
+  await mkdir(path.join(dir, "data", "stats"), { recursive: true });
+  for (const [date, a] of [
+    ["2026-01-01", 100],
+    ["2026-01-02", 110],
+  ]) {
+    const snapshot = {
+      repos: {
+        data: { github: { stars: 1, views: [], clones: [], release_assets: {} }, release_stats: { a: { total: a } } },
+      },
     };
     await writeFile(path.join(dir, "data", "stats", `${date}.json`), JSON.stringify(snapshot));
   }
