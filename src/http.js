@@ -20,8 +20,9 @@ const errorBody = async (res) => {
 };
 
 // Retries what might pass next time: rate limits, server errors, and any status in `retryOn` (for an API known
-// to fail spuriously with it).
-export async function get(url, { headers = {}, raw = false, attempts = 3, retryOn = [] } = {}) {
+// to fail spuriously with it). A retry is logged with the URL's host and path, or `logAs` in their place for a URL
+// that mustn't appear in logs (one that names a repo that may be private).
+export async function get(url, { headers = {}, raw = false, attempts = 3, retryOn = [], logAs = null } = {}) {
   const retryable = (status) => status === 429 || status >= 500 || retryOn.includes(status);
   for (let attempt = 1; ; attempt += 1) {
     try {
@@ -33,7 +34,7 @@ export async function get(url, { headers = {}, raw = false, attempts = 3, retryO
       const err = new HttpError(res.status, url, await errorBody(res));
       if (!retryable(res.status) || attempt >= attempts) throw err;
       const { host, pathname } = new URL(url);
-      console.warn(`hq-stats: ${err.message} from ${host}${pathname}, retrying`);
+      console.warn(`hq-stats: ${err.message} from ${logAs ?? `${host}${pathname}`}, retrying`);
     } catch (err) {
       if (err instanceof HttpError && !retryable(err.status)) throw err;
       if (attempt >= attempts) throw err;

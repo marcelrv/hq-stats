@@ -13,13 +13,16 @@
 // Snapshots are keyed by repo. A product's channel figures (npm, PyPI, GHCR, HA installs, page views) go on its first
 // public repo's entry; a product of several repos is put together again at build time.
 //
+// A `release_stats` artefact names rolling releases whose assets are replaced on every upload, so GitHub's own
+// download counts restart: each keeps running totals in a download-stats.json asset (docs/data-format.md), read here.
+//
 // Community projects (with a `repo`, built on the org's products by other people) are snapshotted under `community`,
 // apart from the org's own repos, from public sources only: no traffic, no page views.
 
 import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { channels } from "./config.js";
+import { channels, isTable } from "./config.js";
 import { healthSources, productHealth } from "./health.js";
 import { get, HttpError, sleep } from "./http.js";
 
@@ -83,6 +86,106 @@ async function communityGithub(fullName, token) {
     release_assets: Object.fromEntries(
       releases.map((r) => [r.tag_name, Object.fromEntries(r.assets.map((a) => [a.name, a.download_count]))]),
     ),
+  };
+}
+
+export const STATS_ASSET = "download-stats.json";
+
+// Where a release_stats artefact's releases are, as owner/name: `home` (the product's first repo as configured, so
+// its tags' keys keep one meaning across snapshots; a community project's own) unless it names a `repo`, which
+// without an owner is the same owner's.
+export const releaseStatsRepo = (repo, owner, home) => (!repo ? home : repo.includes("/") ? repo : `${owner}/${repo}`);
+
+// GitHub's owner and repo names are case-insensitive.
+const sameRepo = (a, b) => a.toLowerCase() === b.toLowerCase();
+
+// A release's key under `release_stats`: its tag, or `owner/name:tag` (lower case) for a repo other than `home`. A
+// `:` can't be in a tag (git ref names exclude it) nor in a repo's name, so keys never collide. A failed check of a
+// repo is keyed `artefacts.<name>:<tag>` instead: `artefacts.` isn't a valid GitHub owner, so that can't collide either.
+export const releaseStatsKey = (fullName, home, tag) =>
+  sameRepo(fullName, home) ? tag : `${fullName.toLowerCase()}:${tag}`;
+
+// Every key the config asks for, each once: what `build` reads, so a tag dropped from the config stops counting and
+// a tag listed twice counts once.
+export const releaseStatsKeys = (ch, owner, home) => [
+  ...new Set(
+    ch.releaseStats.flatMap(({ tags, repo }) =>
+      tags.map((tag) => releaseStatsKey(releaseStatsRepo(repo, owner, home), home, tag)),
+    ),
+  ),
+];
+
+// Whether a repo is public: true, or false when it's private or can't be seen (GitHub answers 404 for a private repo
+// the token can't read). Any other failure (rate limit, server error, network) throws, so it can be recorded.
+export async function isPublic(fullName, token, logAs = "a release_stats repo check") {
+  try {
+    const info = await get(`https://api.github.com/repos/${fullName}`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
+      logAs,
+    });
+    return info.private === false;
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 404) return false;
+    throw e;
+  }
+}
+
+// The stats file, its backup or any other download-stats*.json: bookkeeping, never counted as downloads (reading
+// the file through the API may itself count as one).
+export const isStatsFile = (name) => /^download-stats.*\.json$/.test(name);
+
+// One rolling release's running totals: its download-stats.json, by tag rather than from the latest-100 list (a
+// rolling release can fall out of it), plus the downloads since the file was written (`live`). The file is written
+// just before the release's assets are replaced, so the assets live now are mostly new ones: an asset whose id the
+// file doesn't know adds its whole `download_count` (the next write adds the same to the totals); one it does know
+// (not replaced since) adds `download_count` minus the `count` recorded, which the totals already include.
+export async function releaseStats(fullName, tag, token) {
+  const headers = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" };
+  const base = `https://api.github.com/repos/${fullName}`;
+  let release;
+  try {
+    release = await get(`${base}/releases/tags/${encodeURIComponent(tag)}`, { headers });
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 404)
+      throw new Error(`no release tagged ${tag} in ${fullName}`, { cause: e });
+    throw e;
+  }
+  const assets = release.assets ?? [];
+  const file = assets.find((a) => a.name === STATS_ASSET);
+  if (!file) throw new Error(`no ${STATS_ASSET} in release ${tag}`);
+  const stats = JSON.parse(
+    await get(`${base}/releases/assets/${file.id}`, {
+      headers: { ...headers, Accept: "application/octet-stream" },
+      raw: true,
+    }),
+  );
+  const totals = stats?.totals?.files;
+  if (!isTable(totals)) throw new Error(`${STATS_ASSET} in release ${tag} has no totals.files`);
+  // Null prototype: asset names are arbitrary, `constructor` included.
+  const files = Object.assign(
+    Object.create(null),
+    Object.fromEntries(Object.entries(totals).filter(([name, n]) => Number.isFinite(n) && !isStatsFile(name))),
+  );
+  const known = new Map(
+    Object.entries(isTable(stats.assets) ? stats.assets : {})
+      .filter(([, seen]) => Number.isFinite(seen?.count))
+      .map(([name, seen]) => [seen.id, { name, count: seen.count }]),
+  );
+  let live = 0;
+  for (const a of assets) {
+    if (isStatsFile(a.name) || !Number.isFinite(a.download_count)) continue;
+    const seen = known.get(a.id);
+    const added = seen ? Math.max(0, a.download_count - seen.count) : a.download_count;
+    if (!added) continue;
+    const name = seen?.name ?? a.name;
+    files[name] = (files[name] ?? 0) + added;
+    live += added;
+  }
+  return {
+    updated: stats.updated ?? null,
+    files: { ...files },
+    total: Object.values(files).reduce((n, c) => n + c, 0),
+    live,
   };
 }
 
@@ -178,12 +281,40 @@ export async function collect(cfg, { today = new Date().toISOString().slice(0, 1
   const health = await healthSources(cfg.products);
 
   const out = { collected_at: new Date().toISOString().replace(/\.\d+Z$/, "+00:00"), repos: {} };
-  // The channels a product or community project publishes to, onto its snapshot entry.
-  const addChannels = async (entry, ch, owner) => {
+  // The channels a product or community project publishes to, onto its snapshot entry. `home` is the repo, as
+  // owner/name, for release stats without a `repo` of their own; `homePublic`, whether this run has already found it
+  // public. `label` names the product or project in logs.
+  const addChannels = async (entry, ch, owner, { home, homePublic, label }) => {
     if (ch.npm.length) entry.npm = await safe(() => summed(npm, ch.npm));
     if (ch.pypi.length) entry.pypi = await safe(() => summed(pypi, ch.pypi));
     if (ch.ghcr.length) entry.ghcr = await safe(() => summed((image) => ghcr(owner, image), ch.ghcr));
     if (ch.haDomains.length && !haInstalls.error) entry.ha_installs = haTotal(haInstalls, ch.haDomains);
+    if (ch.releaseStats.length) {
+      const stats = Object.create(null);
+      for (const { name, tags, repo } of ch.releaseStats) {
+        const fullName = releaseStatsRepo(repo, owner, home);
+        // Read only from a repo confirmed public. A private one is left out, and no log names it (public repos' Actions
+        // logs are public); a failed check is an error per tag, keyed by the artefact rather than the repo.
+        if (!homePublic || !sameRepo(fullName, home)) {
+          let visible;
+          try {
+            visible = await isPublic(fullName, token, `${label} artefacts.${name}`);
+          } catch (e) {
+            for (const tag of tags) stats[`artefacts.${name}:${tag}`] = { error: `repo lookup failed: ${e.message}` };
+            continue;
+          }
+          if (!visible) {
+            console.warn(`hq-stats: ${label} artefacts.${name}: its repo isn't public or can't be seen; skipped`);
+            continue;
+          }
+        }
+        for (const tag of tags) {
+          const key = releaseStatsKey(fullName, home, tag);
+          if (!(key in stats)) stats[key] = await safe(() => releaseStats(fullName, tag, token));
+        }
+      }
+      if (Object.keys(stats).length) entry.release_stats = { ...stats };
+    }
   };
   for (const product of cfg.products) {
     let home = null;
@@ -200,7 +331,11 @@ export async function collect(cfg, { today = new Date().toISOString().slice(0, 1
     const rated = await productHealth(org.github, homeName, product, health);
     if (rated) home.health = rated;
     const ch = channels(product);
-    await addChannels(home, ch, org.github);
+    await addChannels(home, ch, org.github, {
+      home: `${org.github}/${product.repos[0]}`,
+      homePublic: homeName === product.repos[0] && !home.github.error,
+      label: product.id,
+    });
     if (ch.goatcounter) {
       home.goatcounter = gcToken
         ? await safe(() => goatcounter(ch.goatcounter, gcToken, today))
@@ -214,7 +349,11 @@ export async function collect(cfg, { today = new Date().toISOString().slice(0, 1
     const gh = await safe(() => communityGithub(e.repo, token));
     if (gh === null) continue;
     const entry = { github: gh };
-    await addChannels(entry, channels(e), e.repo.split("/")[0]);
+    await addChannels(entry, channels(e), e.repo.split("/")[0], {
+      home: e.repo,
+      homePublic: !gh.error,
+      label: `community.${e.id}`,
+    });
     out.community[e.id] = entry;
   }
 
@@ -227,8 +366,13 @@ export async function collect(cfg, { today = new Date().toISOString().slice(0, 1
   ];
   const errors = sections.flatMap(([n, e]) =>
     Object.entries(e).flatMap(([k, v]) => [
-      ...(v?.error ? [`${n}.${k}`] : []),
+      ...(v?.error && k !== "release_stats" ? [`${n}.${k}`] : []), // its tags are checked below, and one can be "error"
       ...(k === "github" ? ["views", "clones"].filter((t) => v?.[t]?.error).map((t) => `${n}.github.${t}`) : []),
+      ...(k === "release_stats"
+        ? Object.keys(v)
+            .filter((tag) => v[tag]?.error)
+            .map((tag) => `${n}.release_stats.${tag}`)
+        : []),
     ]),
   );
   const shown = path.relative(process.cwd(), dest);

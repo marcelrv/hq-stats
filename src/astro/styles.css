@@ -1,10 +1,11 @@
 /* hq-stats Usage pages. Colours use Starlight's variables, so the pages follow the host site's theme.
-   Chart colours: a validated categorical palette, slots 1-4, stepped per theme. Override --viz-* to rebrand. */
+   Chart colours: a validated categorical palette, slots 1-5, stepped per theme. Override --viz-* to rebrand. */
 :root {
   --viz-1: #3987e5;
   --viz-2: #d95926;
   --viz-3: #199e70;
   --viz-4: #c98500;
+  --viz-5: #a77ee8;
   --viz-text: #f0efec;
   --viz-muted: #c3c2b7;
   --viz-grid: #3a3a37;
@@ -16,6 +17,7 @@
   --viz-2: #eb6834;
   --viz-3: #1baf7a;
   --viz-4: #eda100;
+  --viz-5: #8452d4;
   --viz-text: #0b0b0b;
   --viz-muted: #52514e;
   --viz-grid: #e4e3df;

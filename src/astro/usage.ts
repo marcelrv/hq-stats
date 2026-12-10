@@ -15,7 +15,7 @@ export const usageHref = (path = "/") =>
 
 export type Daily = Record<string, number>;
 export type { CommunityProject, Component, Website } from "./types";
-export type Channel = "hacs" | "npm" | "pypi" | "ghcr";
+export type Channel = "hacs" | "npm" | "pypi" | "ghcr" | "releases";
 
 // Channel order is the categorical slot order (validated as adjacent pairs for stacked bars).
 export const CHANNELS: { id: Channel; label: string; slot: number; note: string }[] = [
@@ -28,6 +28,12 @@ export const CHANNELS: { id: Channel; label: string; slot: number; note: string 
   { id: "npm", label: "npm", slot: 2, note: "npm registry downloads, including the SignalK app store, CI and mirrors" },
   { id: "pypi", label: "PyPI", slot: 3, note: "PyPI downloads without mirrors (pypistats.org)" },
   { id: "ghcr", label: "Container pulls", slot: 4, note: "GitHub Container Registry pulls" },
+  {
+    id: "releases",
+    label: "Release downloads",
+    slot: 5,
+    note: "downloads of rolling GitHub release assets (download-stats.json)",
+  },
 ];
 
 export const data = stats;

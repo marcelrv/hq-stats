@@ -16,7 +16,7 @@
 import { readFile, readdir, writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { get } from "./http.js";
-import { addDays, communityProjects, npmPath } from "./collect.js";
+import { addDays, communityProjects, npmPath, releaseStatsKeys } from "./collect.js";
 import { channels, isOrgLine } from "./config.js";
 
 // 2 from 0.3.0: components, websites and community projects gain `line` (and components `repos`); `family` stays,
@@ -236,6 +236,21 @@ async function pypiDaily(pkg) {
 const ghcrPoints = (snapshots, repo) =>
   snapshots.map((s) => [s.date, s.repos[repo]?.ghcr?.total]).filter(([, v]) => Number.isFinite(v));
 
+// A rolling release's running total (release_stats) per snapshot, for each key the config asks for (a tag dropped
+// from it stops counting). Each is its own lifetime counter, so a tag added later, or missing from a snapshot,
+// starts or pauses only its own series.
+function releaseStatsPoints(snapshots, repo, keys) {
+  return keys.map((key) =>
+    snapshots
+      .map((s) => {
+        const tags = s.repos[repo]?.release_stats;
+        // Own keys only: tags are arbitrary names, `constructor` included. A failed tag is { error }, with no total.
+        return [s.date, tags && Object.hasOwn(tags, key) ? tags[key]?.total : undefined];
+      })
+      .filter(([, v]) => Number.isFinite(v)),
+  );
+}
+
 // A release's HACS downloads: its asset under the current `hacs_zip` name or any former one.
 const zipCount = (assets, zips) => zips.reduce((sum, z) => sum + (assets?.[z] ?? 0), 0);
 
@@ -340,6 +355,7 @@ async function buildCommunity({ cfg, snapshots, live, haLive, notes, today }) {
     const { downloads, totals, fallback } = await channelDownloads({
       name: id,
       ch,
+      releaseKeys: releaseStatsKeys(ch, e.repo.split("/")[0], e.repo),
       snapshots: snaps,
       legacy: {},
       latest,
@@ -384,7 +400,7 @@ async function buildCommunity({ cfg, snapshots, live, haLive, notes, today }) {
 
 // Daily downloads per channel for one repo (or community project), lifetime totals where known, and the 7- and
 // 30-day figures from the latest snapshot for any live source that failed.
-async function channelDownloads({ name, ch, snapshots, legacy, latest, live, notes }) {
+async function channelDownloads({ name, ch, releaseKeys = [], snapshots, legacy, latest, live, notes }) {
   const downloads = {};
   const totals = {};
   // When a live source fails, its 7- and 30-day totals still come from the latest snapshot.
@@ -420,6 +436,11 @@ async function channelDownloads({ name, ch, snapshots, legacy, latest, live, not
     const points = ghcrPoints(snapshots, name);
     downloads.ghcr = cumulativeToDaily(points);
     totals.ghcr = points.at(-1)?.[1] ?? null;
+  }
+  if (releaseKeys.length) {
+    const byTag = releaseStatsPoints(snapshots, name, releaseKeys).filter((points) => points.length);
+    downloads.releases = sumChannels(byTag.map(cumulativeToDaily));
+    totals.releases = byTag.length ? byTag.reduce((n, points) => n + points.at(-1)[1], 0) : null;
   }
 
   return { downloads, totals, fallback };
@@ -473,9 +494,11 @@ export async function aggregate(cfg, { log = console.log, warn = console.warn, l
     }
     if (orgLine) continue;
 
+    const releaseKeys = releaseStatsKeys(ch, org.github, `${org.github}/${p.repos[0]}`);
     const { downloads, totals, fallback } = await channelDownloads({
       name,
       ch,
+      releaseKeys,
       snapshots,
       legacy,
       latest,

@@ -135,6 +135,7 @@ test("channels: current names first, then former ones (string or list)", () => {
     hacs: ["c.zip", "b.zip", "a.zip"],
     haDomains: ["c"],
     goatcounter: "site",
+    releaseStats: [],
   });
   assert.deepEqual(channels({ artefacts: [] }).pypi, []);
 });

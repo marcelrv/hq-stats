@@ -30,6 +30,17 @@ aggregate turns them into series.
       "pypi": { "last_day": 10, "last_week": 70, "last_month": 300 },
       "ghcr": { "total": 88551 }, // lifetime pulls
       "ha_installs": 96, // Home Assistant installs reporting the integration
+      "release_stats": {
+        // from 0.5.0: per tag of a release_stats artefact, from its download-stats.json (below); a tag in another
+        // repo than the product's first is keyed "<owner>/<repo>:<tag>", and only read when that repo is public. When checking
+        // that failed, each of its tags is { "error" } under "artefacts.<name>:<tag>"
+        "<tag>": {
+          "updated": "2026-11-22T21:10:03Z", // when the file was written
+          "files": { "<asset name>": 87 }, // lifetime downloads per file: the file's totals plus `live`
+          "total": 130,
+          "live": 7, // downloads since the file was written (below)
+        },
+      },
       "health": {
         // from 0.4.0: how its platform rates it, when it does (src/health.js)
         "homeassistant": {
@@ -68,9 +79,45 @@ aggregate turns them into series.
   (`npm`, `pypi`, `ghcr`, `ha_installs`). No traffic or page views.
 - Only public repos appear, ours or community. A channel appears only if the product has an artefact it counts.
 - A source that failed is `{ "error": "<message>" }` in place of its object (also `views` and `clones` on their
-  own, e.g. without traffic access).
+  own, e.g. without traffic access, and each tag of `release_stats`, e.g. a missing release or
+  `download-stats.json`).
 - GitHub traffic and GoatCounter windows overlap from one snapshot to the next; the latest snapshot to mention a
   day wins, and a snapshot's own day is ignored as partial.
+
+## Release download stats: `download-stats.json`
+
+From 0.5.0. A rolling release (one whose assets are replaced on every upload, keeping their download URLs) loses
+its download counts each time: GitHub deletes the old asset and counts the new one from zero. So its publishing
+workflow keeps running totals in an asset of the release itself, `download-stats.json`, updated just before each
+upload. `hq-stats collect` reads it for every tag of a `release_stats` artefact.
+
+```jsonc
+{
+  "release": "nws-currents-latest",
+  "updated": "2026-11-22T21:10:03Z",
+  "totals": {
+    "all": 123,
+    "files": { "some_region_currents.grb2": 80, "other_region_currents.grb2": 43 }, // lifetime, only ever goes up
+  },
+  "daily": { "2026-11-22": { "some_region_currents.grb2": 5 } }, // optional; hq-stats doesn't read it
+  "assets": { "some_region_currents.grb2": { "id": 123456, "count": 3 } }, // each asset's id and count when written
+}
+```
+
+- `totals.files` is what hq-stats uses: each file's downloads over all its uploads, **including** the
+  `assets[name].count` of the asset live when the file was written.
+- `assets` lets hq-stats add the downloads since the file was written. Uploading replaces the assets just after,
+  so most have new ids: an asset whose id isn't in `assets` adds its whole `download_count` (under its own name),
+  and one whose id is (not replaced since) adds its `download_count` minus `count` (under the name recorded).
+- Files named `download-stats*.json` (the file itself, a backup) are bookkeeping: never counted, in `totals.files`
+  or live. Reading the file through the API may count as a download of it.
+- How to update it: for each asset except those, add its `download_count` minus the `count` recorded for the same
+  id, or its whole `download_count` when its id is new (the file was replaced); then record each asset's id and
+  count.
+  [release_download_stats.py](https://github.com/marcelrv/signalk-router-data/blob/main/scripts/release_download_stats.py)
+  does this in stdlib Python with the `gh` CLI, run by the workflow just before `gh release upload --clobber`.
+
+In `stats.json` the tags' totals are summed into one `releases` channel, turned into daily figures like GHCR's.
 
 ## Aggregate: `stats.json`
 
@@ -94,27 +141,27 @@ Written by `hq-stats build`. What the pages show, and the interface for your own
 
 ### Component
 
-| Field                                           | Meaning                                                                                                                                                                                                       |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`, `description`, `url`                      | the product's slug, its GitHub description (its first repo's) and URL                                                                                                                                         |
-| `line`                                          | from format 2: its product line, or null                                                                                                                                                                      |
-| `family`                                        | the same as `line` (format 1's name for it); dropped at 1.0                                                                                                                                                   |
-| `repos`                                         | from format 2: its public repos; GitHub figures are summed across them                                                                                                                                        |
-| `major`                                         | `significance = "major"`                                                                                                                                                                                      |
-| `channels`                                      | download channels with data: `hacs`, `npm`, `pypi`, `ghcr`                                                                                                                                                    |
-| `downloads`                                     | daily series per channel. HACS and GHCR are lifetime counters turned into daily figures (a gap between snapshots is spread evenly; a drop counts as zero). npm and PyPI are the registries' own daily figures |
-| `kpis.downloads7`, `kpis.downloads30`           | all channels, the 7 and 30 days to `snapshotDate`                                                                                                                                                             |
-| `kpis.totals`                                   | lifetime per channel where known (`npm`: the last 18 months)                                                                                                                                                  |
-| `kpis.stars`, `kpis.starsChange7`               | stars now, and the change over 7 days                                                                                                                                                                         |
-| `kpis.haInstalls`                               | Home Assistant installs reporting today                                                                                                                                                                       |
-| `kpis.views7`, `kpis.views30`                   | website page views, or null without a website                                                                                                                                                                 |
-| `kpis.clones14`, `kpis.repoViews14`             | GitHub clones and repo page views, last 14 days                                                                                                                                                               |
-| `stars`, `haInstalls`                           | daily series                                                                                                                                                                                                  |
-| `clones`, `repoViews`                           | per day: `{ "count": n, "uniques": n }`; uniques are per day                                                                                                                                                  |
-| `pageViews`, `topPages`, `website`, `analytics` | the product's website, if it has one (as in Website below)                                                                                                                                                    |
-| `haVersions`                                    | Home Assistant installs by version, or null                                                                                                                                                                   |
-| `hacsVersions`                                  | `[{ version, downloads, last7 }]`: release zip downloads by tag, lifetime and last 7 days                                                                                                                     |
-| `health`                                        | from 0.4.0: its platform's rating from the latest snapshot that has one, as in the snapshot (`homeassistant`, `signalk`), or null                                                                             |
+| Field                                           | Meaning                                                                                                                                                                                                                 |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`, `description`, `url`                      | the product's slug, its GitHub description (its first repo's) and URL                                                                                                                                                   |
+| `line`                                          | from format 2: its product line, or null                                                                                                                                                                                |
+| `family`                                        | the same as `line` (format 1's name for it); dropped at 1.0                                                                                                                                                             |
+| `repos`                                         | from format 2: its public repos; GitHub figures are summed across them                                                                                                                                                  |
+| `major`                                         | `significance = "major"`                                                                                                                                                                                                |
+| `channels`                                      | download channels with data: `hacs`, `npm`, `pypi`, `ghcr`, `releases`                                                                                                                                                  |
+| `downloads`                                     | daily series per channel. HACS, GHCR and releases are lifetime counters turned into daily figures (a gap between snapshots is spread evenly; a drop counts as zero). npm and PyPI are the registries' own daily figures |
+| `kpis.downloads7`, `kpis.downloads30`           | all channels, the 7 and 30 days to `snapshotDate`                                                                                                                                                                       |
+| `kpis.totals`                                   | lifetime per channel where known (`npm`: the last 18 months)                                                                                                                                                            |
+| `kpis.stars`, `kpis.starsChange7`               | stars now, and the change over 7 days                                                                                                                                                                                   |
+| `kpis.haInstalls`                               | Home Assistant installs reporting today                                                                                                                                                                                 |
+| `kpis.views7`, `kpis.views30`                   | website page views, or null without a website                                                                                                                                                                           |
+| `kpis.clones14`, `kpis.repoViews14`             | GitHub clones and repo page views, last 14 days                                                                                                                                                                         |
+| `stars`, `haInstalls`                           | daily series                                                                                                                                                                                                            |
+| `clones`, `repoViews`                           | per day: `{ "count": n, "uniques": n }`; uniques are per day                                                                                                                                                            |
+| `pageViews`, `topPages`, `website`, `analytics` | the product's website, if it has one (as in Website below)                                                                                                                                                              |
+| `haVersions`                                    | Home Assistant installs by version, or null                                                                                                                                                                             |
+| `hacsVersions`                                  | `[{ version, downloads, last7 }]`: release zip downloads by tag, lifetime and last 7 days                                                                                                                               |
+| `health`                                        | from 0.4.0: its platform's rating from the latest snapshot that has one, as in the snapshot (`homeassistant`, `signalk`), or null                                                                                       |
 
 ### Website
 
