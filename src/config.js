@@ -125,7 +125,8 @@ export function loadConfig({ config, data, legacy, out, warn = console.warn } = 
 }
 
 function artefact(name, value, inherited, where) {
-  if (typeof value !== "string" && !isTable(value)) throw new Error(`${where}: artefacts.${name} should be a package name or a table`);
+  if (typeof value !== "string" && !isTable(value))
+    throw new Error(`${where}: artefacts.${name} should be a package name or a table`);
   const a = typeof value === "string" ? { package: value } : { ...value };
   return {
     ...a,
@@ -155,10 +156,12 @@ export function fromLayout({ hq = {}, products = {}, community = {} }, source = 
     if (!SLUG.test(id)) throw new Error(`${where}: a product slug is lower case letters, digits, - and _`);
     if (p.line && !lineById.has(p.line)) throw new Error(`${where}: line "${p.line}" isn't in ${LAYOUT.hq} [lines]`);
     const lifecycle = p.lifecycle ?? "active";
-    if (!LIFECYCLES.includes(lifecycle)) throw new Error(`${where}: lifecycle "${lifecycle}" isn't one of ${LIFECYCLES.join(", ")}`);
+    if (!LIFECYCLES.includes(lifecycle))
+      throw new Error(`${where}: lifecycle "${lifecycle}" isn't one of ${LIFECYCLES.join(", ")}`);
     const repos = asList(p.repos ?? id);
     for (const r of repos) {
-      if (owner.has(r)) throw new Error(`${where}: repo "${r}" is already in product ${owner.get(r)} (a repo belongs to one product)`);
+      if (owner.has(r))
+        throw new Error(`${where}: repo "${r}" is already in product ${owner.get(r)} (a repo belongs to one product)`);
       owner.set(r, id);
     }
     const own = p.platform !== undefined ? asList(p.platform) : (lineById.get(p.line)?.platforms ?? []);
@@ -238,7 +241,10 @@ export const isProduct = (cfg, p) => p.public && p.lifecycle === "active" && !is
 // Lines for headings, in display order, as [id, name]: product lines, then the org's own.
 export function lines(cfg) {
   const pair = (l) => [l.id, l.name];
-  return { lines: cfg.lines.filter((l) => l.kind !== "org").map(pair), orgLines: cfg.lines.filter((l) => l.kind === "org").map(pair) };
+  return {
+    lines: cfg.lines.filter((l) => l.kind !== "org").map(pair),
+    orgLines: cfg.lines.filter((l) => l.kind === "org").map(pair),
+  };
 }
 
 // 0.2's helper, for callers still on it: takes a loaded config or a parsed repos.toml.
@@ -300,7 +306,8 @@ export function reposTomlToLayout(registry) {
     const { label, ...more } = f;
     lineTables[id] = { name: label ?? id, ...(id === "meta" ? { kind: "org" } : {}), ...more };
   }
-  for (const r of Object.values(repos)) if (r.family && !lineTables[r.family]) lineTables[r.family] = { name: r.family };
+  for (const r of Object.values(repos))
+    if (r.family && !lineTables[r.family]) lineTables[r.family] = { name: r.family };
   for (const id of Object.keys(lineTables)) {
     const members = Object.values(repos).filter((r) => r.family === id);
     const ups = unique(members.map((r) => r.upstream ?? null));
@@ -325,7 +332,10 @@ export function reposTomlToLayout(registry) {
     if (category.includes("internal")) p.public = false;
     const otherCategories = category.filter((c) => !["major", "experimental", "internal"].includes(c));
     if (otherCategories.length) p.category = otherCategories;
-    Object.assign(p, omit(r, ["family", "upstream", "category", "archived", "description", "formerly", ...CHANNEL_FIELDS]));
+    Object.assign(
+      p,
+      omit(r, ["family", "upstream", "category", "archived", "description", "formerly", ...CHANNEL_FIELDS]),
+    );
     if (r.formerly?.name) p.formerly = { name: r.formerly.name };
     const artefacts = channelArtefacts(pick(r, CHANNEL_FIELDS), r.formerly);
     if (Object.keys(artefacts).length) p.artefacts = artefacts;

@@ -25,7 +25,10 @@ export async function get(url, { headers = {}, raw = false, attempts = 3, retryO
   const retryable = (status) => status === 429 || status >= 500 || retryOn.includes(status);
   for (let attempt = 1; ; attempt += 1) {
     try {
-      const res = await fetch(url, { headers: { "User-Agent": USER_AGENT, ...headers }, signal: AbortSignal.timeout(30_000) });
+      const res = await fetch(url, {
+        headers: { "User-Agent": USER_AGENT, ...headers },
+        signal: AbortSignal.timeout(30_000),
+      });
       if (res.ok) return raw ? await res.text() : await res.json();
       const err = new HttpError(res.status, url, await errorBody(res));
       if (!retryable(res.status) || attempt >= attempts) throw err;

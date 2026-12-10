@@ -99,8 +99,16 @@ test("repos.toml maps to lines, products, artefacts and community", () => {
     npm: { package: "@example/card", formerly: { package: "card" } },
     homeassistant_marketplace_frontend: { asset: "card.js" },
   });
-  assert.deepEqual(products.cli, { line: "tools", lifecycle: "experimental", artefacts: { pypi: "example-cli", ghcr: "example-cli" } });
-  assert.deepEqual(products.github, { line: "meta", repos: [".github"], artefacts: { website: { goatcounter: "example" } } });
+  assert.deepEqual(products.cli, {
+    line: "tools",
+    lifecycle: "experimental",
+    artefacts: { pypi: "example-cli", ghcr: "example-cli" },
+  });
+  assert.deepEqual(products.github, {
+    line: "meta",
+    repos: [".github"],
+    artefacts: { website: { goatcounter: "example" } },
+  });
   assert.deepEqual(products.secret, { line: "meta", public: false });
   assert.deepEqual(products.old, { line: "tools", lifecycle: "archived" });
   assert.deepEqual(community.addon, {
@@ -230,7 +238,10 @@ test("build gives the same stats.json from repos.toml and from the migrated file
 
 test("build: a product of several repos sums their GitHub figures; its id can differ from its repo", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "hq-stats-"));
-  await writeFile(path.join(dir, "hq.toml"), `[org]\ngithub = "example"\n\n[lines.tools]\nname = "Tools"\n\n[lines.org]\nkind = "org"\n`);
+  await writeFile(
+    path.join(dir, "hq.toml"),
+    `[org]\ngithub = "example"\n\n[lines.tools]\nname = "Tools"\n\n[lines.org]\nkind = "org"\n`,
+  );
   await writeFile(
     path.join(dir, "products.toml"),
     `[suite]\nline = "tools"\nrepos = ["suite-core", "suite-extra"]\nartefacts.pypi = "suite"\n\n[homepage]\nline = "org"\nrepos = [".github"]\nartefacts.website = { goatcounter = "home" }\n`,

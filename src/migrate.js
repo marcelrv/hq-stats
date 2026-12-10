@@ -97,7 +97,8 @@ export function migrateText(registry) {
     [LAYOUT.products]: HEADER("One table per product, keyed by its slug.") + stringifyEntries(layout.products),
   };
   if (Object.keys(layout.community).length) {
-    files[LAYOUT.community] = HEADER("Projects and blogs other people build on the products.") + stringifyEntries(layout.community);
+    files[LAYOUT.community] =
+      HEADER("Projects and blogs other people build on the products.") + stringifyEntries(layout.community);
   }
   return files;
 }
@@ -117,6 +118,8 @@ export async function migrate({ config, out, force = false, log = console.log } 
   const relative = path.relative(process.cwd(), dir);
   const shown = relative.startsWith("..") ? dir : relative || ".";
   log(`wrote ${Object.keys(files).join(", ")} in ${shown} from ${path.basename(found.file)}.`);
-  log(`Check them (comments aren't carried over), then delete ${path.basename(found.file)}: ${LAYOUT.hq} is read first from now on.`);
+  log(
+    `Check them (comments aren't carried over), then delete ${path.basename(found.file)}: ${LAYOUT.hq} is read first from now on.`,
+  );
   return { dir, files: Object.keys(files) };
 }

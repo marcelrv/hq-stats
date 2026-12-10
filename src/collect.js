@@ -90,7 +90,8 @@ async function communityGithub(fullName, token) {
 export const communityProjects = (cfg) => cfg.community.filter((e) => e.kind === "project" && e.repo);
 
 // A package name as a path segment of the npm downloads API: `@scope/name` -> `@scope%2Fname`.
-export const npmPath = (pkg) => (pkg.startsWith("@") ? `@${encodeURIComponent(pkg.slice(1))}` : encodeURIComponent(pkg));
+export const npmPath = (pkg) =>
+  pkg.startsWith("@") ? `@${encodeURIComponent(pkg.slice(1))}` : encodeURIComponent(pkg);
 
 async function npm(pkg) {
   const q = npmPath(pkg);
@@ -107,7 +108,9 @@ async function pypi(pkg) {
 // A renamed package counts its former names too: the figures are summed across them.
 async function summed(fetch, names) {
   const all = await Promise.all(names.map(fetch));
-  return Object.fromEntries(Object.keys(all[0]).map((k) => [k, all.some((r) => r[k] == null) ? null : all.reduce((s, r) => s + r[k], 0)]));
+  return Object.fromEntries(
+    Object.keys(all[0]).map((k) => [k, all.some((r) => r[k] == null) ? null : all.reduce((s, r) => s + r[k], 0)]),
+  );
 }
 
 const haTotal = (haInstalls, domains) => {
@@ -199,7 +202,9 @@ export async function collect(cfg, { today = new Date().toISOString().slice(0, 1
     const ch = channels(product);
     await addChannels(home, ch, org.github);
     if (ch.goatcounter) {
-      home.goatcounter = gcToken ? await safe(() => goatcounter(ch.goatcounter, gcToken, today)) : { error: "no GOATCOUNTER_TOKEN" };
+      home.goatcounter = gcToken
+        ? await safe(() => goatcounter(ch.goatcounter, gcToken, today))
+        : { error: "no GOATCOUNTER_TOKEN" };
     }
   }
 
@@ -216,7 +221,10 @@ export async function collect(cfg, { today = new Date().toISOString().slice(0, 1
   const dest = path.join(cfg.dataDir, `${today}.json`);
   await mkdir(cfg.dataDir, { recursive: true });
   await writeFile(dest, `${JSON.stringify(sortKeys(out), null, 1)}\n`);
-  const sections = [...Object.entries(out.repos), ...Object.entries(out.community ?? {}).map(([n, e]) => [`community.${n}`, e])];
+  const sections = [
+    ...Object.entries(out.repos),
+    ...Object.entries(out.community ?? {}).map(([n, e]) => [`community.${n}`, e]),
+  ];
   const errors = sections.flatMap(([n, e]) =>
     Object.entries(e).flatMap(([k, v]) => [
       ...(v?.error ? [`${n}.${k}`] : []),

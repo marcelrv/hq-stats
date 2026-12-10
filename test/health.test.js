@@ -50,8 +50,14 @@ test("quality_scale.yaml statuses, inline or nested, ignoring comment text", () 
 
 test("the assessed level is the highest tier with every rule done or exempt", () => {
   const rules = parseHassfestRules(HASSFEST);
-  assert.deepEqual(assess(rules, parseQualityScale(YAML)), { assessed: "silver", next: { tier: "gold", todo: ["diagnostics"] } });
-  assert.deepEqual(assess(rules, { "config-flow": "done" }), { assessed: null, next: { tier: "bronze", todo: ["runtime-data"] } });
+  assert.deepEqual(assess(rules, parseQualityScale(YAML)), {
+    assessed: "silver",
+    next: { tier: "gold", todo: ["diagnostics"] },
+  });
+  assert.deepEqual(assess(rules, { "config-flow": "done" }), {
+    assessed: null,
+    next: { tier: "bronze", todo: ["runtime-data"] },
+  });
   const all = Object.fromEntries(Object.keys(rules).map((r) => [r, "done"]));
   assert.deepEqual(assess(rules, all), { assessed: "platinum", next: null });
 });
@@ -79,6 +85,11 @@ test("SignalK: a product's npm package found in the registry index; others get n
   assert.equal(await productHealth("me", "y", product("@me/other"), { rules: null, registry }), null);
   // The registry unreadable: a SignalK product records the error, anything else stays unrated.
   const failed = { rules: null, registry: { error: "HTTP 503" } };
-  assert.deepEqual(await productHealth("me", "x", product("@me/signalk-x"), failed), { signalk: { error: "HTTP 503" } });
-  assert.equal(await productHealth("me", "z", { artefacts: [{ distribution: "npm", package: "lib" }], platforms: [] }, failed), null);
+  assert.deepEqual(await productHealth("me", "x", product("@me/signalk-x"), failed), {
+    signalk: { error: "HTTP 503" },
+  });
+  assert.equal(
+    await productHealth("me", "z", { artefacts: [{ distribution: "npm", package: "lib" }], platforms: [] }, failed),
+    null,
+  );
 });
