@@ -23,6 +23,7 @@
 //   data_dir     where daily snapshots go             default "data/stats"
 //   legacy_hacs  history from the retired hacs-downloads site, if any
 //   out          the public aggregate `build` writes  default "<data_dir>/../stats.json"
+//   traffic_sources  also collect and publish GitHub's top referrers and popular paths   default false
 //
 // Snapshots stay keyed by repo; a product is a grouping of its repos at build time.
 
@@ -122,6 +123,7 @@ export function loadConfig({ config, data, legacy, out, warn = console.warn } = 
     dataDir,
     legacyPath: legacy ?? (stats.legacy_hacs ? path.resolve(dir, stats.legacy_hacs) : null),
     outPath: path.resolve(out ?? (stats.out ? path.resolve(dir, stats.out) : path.join(dataDir, "..", "stats.json"))),
+    trafficSources: stats.traffic_sources === true,
   };
 }
 

@@ -22,13 +22,15 @@ const errorBody = async (res) => {
 // Retries what might pass next time: rate limits, server errors, and any status in `retryOn` (for an API known
 // to fail spuriously with it). A retry is logged with the URL's host and path, or `logAs` in their place for a URL
 // that mustn't appear in logs (one that names a repo that may be private).
-export async function get(url, { headers = {}, raw = false, attempts = 3, retryOn = [], logAs = null } = {}) {
+// With `body`, a POST of it as JSON (GitHub's GraphQL API).
+export async function get(url, { headers = {}, raw = false, attempts = 3, retryOn = [], logAs = null, body } = {}) {
   const retryable = (status) => status === 429 || status >= 500 || retryOn.includes(status);
   for (let attempt = 1; ; attempt += 1) {
     try {
       const res = await fetch(url, {
         headers: { "User-Agent": USER_AGENT, ...headers },
         signal: AbortSignal.timeout(30_000),
+        ...(body !== undefined && { method: "POST", body: JSON.stringify(body) }),
       });
       if (res.ok) return raw ? await res.text() : await res.json();
       const err = new HttpError(res.status, url, await errorBody(res));
