@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, writeFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { aggregate, cumulativeToDaily, fromBaseline, sumRecent, traffic } from "../src/aggregate.js";
+import { aggregate, cumulativeToDaily, fromBaseline, mergeRepos, sumRecent, traffic } from "../src/aggregate.js";
 import { sortKeys } from "../src/collect.js";
 import { channels, families, loadConfig } from "../src/config.js";
 import { usageSidebar } from "../src/astro/sidebar.js";
@@ -47,6 +47,28 @@ test("sumRecent counts the n days up to and including today", () => {
   assert.equal(sumRecent({ "2026-01-01": 1, "2026-01-02": 2, "2026-01-08": 4 }, 7, "2026-01-08"), 6);
 });
 
+test("mergeRepos: issue_types summed per type across a product's repos", () => {
+  const merged = mergeRepos([
+    { github: { stars: 1, issue_types: { bug: 2, feature: 1 } } },
+    { github: { stars: 2, issue_types: { bug: 1, task: 3 } } },
+  ]);
+  assert.deepEqual(merged.github.issue_types, { bug: 3, feature: 1, task: 3 });
+});
+
+test("mergeRepos: issue_types is null when no repo has issues on", () => {
+  const merged = mergeRepos([{ github: { stars: 1, issue_types: null } }, { github: { stars: 2, issue_types: null } }]);
+  assert.equal(merged.github.issue_types, null);
+});
+
+test("mergeRepos: issue_oldest is the earliest per type across a product's repos", () => {
+  const merged = mergeRepos([
+    { github: { issue_oldest: { bug: "2026-02-01", feature: "2026-05-01" } } },
+    { github: { issue_oldest: { bug: "2026-01-01" } } },
+    { github: { issue_oldest: null } },
+  ]);
+  assert.deepEqual(merged.github.issue_oldest, { bug: "2026-01-01", feature: "2026-05-01" });
+});
+
 test("sortKeys orders keys at every level", () => {
   assert.equal(
     JSON.stringify(sortKeys({ b: 1, a: { d: [{ z: 1, y: 2 }], c: 2 } })),
@@ -66,6 +88,10 @@ test("build: public, unarchived repos only; downloads, page views and totals fro
   );
   const [w] = stats.components;
   assert.equal(w.description, "A widget");
+  assert.deepEqual(w.issueTypes, { bug: 2, unclassified: 1 });
+  assert.deepEqual(w.issueOldest, { bug: "2025-12-01T00:00:00Z" });
+  assert.deepEqual(w.discussions, { open: 1, unanswered: 1, awaitingReply: 1 });
+  assert.equal(stats.orgRepos, null);
   assert.deepEqual(w.downloads.hacs, { "2026-01-02": 2, "2026-01-03": 2 });
   assert.deepEqual(w.downloads.ghcr, { "2026-01-02": 3, "2026-01-03": 3 });
   assert.equal(w.kpis.downloads7, 10);

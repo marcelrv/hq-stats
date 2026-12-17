@@ -13,6 +13,18 @@ aggregate turns them into series.
 ```jsonc
 {
   "collected_at": "2026-11-19T04:23:00+00:00",
+  "org_repos": [
+    // from 0.5.1: every public repo of the org, configured or not
+    {
+      "name": "<repo>",
+      "archived": false,
+      "fork": false,
+      "description": "…",
+      "created_at": "…",
+      "pushed_at": "…",
+      "has_discussions": true,
+    },
+  ],
   "repos": {
     "<repo>": {
       "github": {
@@ -22,8 +34,31 @@ aggregate turns them into series.
         "forks": 3,
         "watchers": 4,
         "open_issues_and_prs": 7,
+        "issue_types": { "bug": 2, "feature": 1, "unclassified": 4 }, // from 0.5.1: open issues (no PRs) by GitHub issue type, lower-cased; null with issues disabled
+        "issue_oldest": { "bug": "2026-03-01T09:00:00Z" }, // from 0.5.2: when the oldest open issue of each type was opened; null with issues disabled
+        "discussions": [
+          // from 0.5.1: open discussions, latest 100 updated; null with discussions off. No titles or logins
+          {
+            "number": 12,
+            "url": "https://github.com/…/discussions/12",
+            "category": "Q&A",
+            "answerable": true, // a Q&A category
+            "answered": false,
+            "created_at": "2026-11-01T10:00:00Z",
+            "updated_at": "2026-11-03T10:00:00Z",
+            "author_association": "NONE", // GitHub's author association: OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, NONE…
+            "comments": 2,
+            "last_comment_association": "NONE", // or null without comments
+            "last_comment_at": "2026-11-03T10:00:00Z",
+          },
+        ],
         "views": [{ "timestamp": "2026-11-05T00:00:00Z", "count": 12, "uniques": 4 }], // last 14 days
         "clones": [{ "timestamp": "2026-11-05T00:00:00Z", "count": 30, "uniques": 9 }], // last 14 days
+        "traffic_sources": {
+          // from 0.5.2, only with [stats] traffic_sources = true: GitHub's top 10 of the last 14 days
+          "referrers": [{ "referrer": "github.com", "count": 40, "uniques": 9 }],
+          "paths": [{ "path": "/<org>/<repo>", "title": "…", "count": 70, "uniques": 12 }],
+        },
         "release_assets": { "<tag>": { "<asset name>": 123 } }, // lifetime download counts, latest 100 releases
       },
       "npm": { "last_week": 120, "last_month": 480 },
@@ -40,6 +75,16 @@ aggregate turns them into series.
           "total": 130,
           "live": 7, // downloads since the file was written (below)
         },
+      },
+      "security": {
+        // from 0.5.1: what the repo has in place, from public sources only; never alerts
+        "reporting": true, // private vulnerability reporting enabled
+        "policy": ".github/SECURITY.md", // its own security policy's path, or null
+        "codeql": true, // a CodeQL workflow is active
+        "dependabot": true, // Dependabot updates are running
+        "advisories": 1, // published security advisories
+        "last_advisory": "2026-10-02T09:00:00Z", // or null
+        "scorecard": { "score": 6.8, "date": "2026-12-01T12:00:00Z" }, // OpenSSF Scorecard, or null when it hasn't scored the repo
       },
       "health": {
         // from 0.4.0: how its platform rates it, when it does (src/health.js)
@@ -77,6 +122,7 @@ aggregate turns them into series.
   id, holding `github` (`description`, `archived`, `license`, `stars`, `forks`,
   `latest_release` as `{ tag, date, url }` or null, `release_assets`) and the same channel objects as a repo
   (`npm`, `pypi`, `ghcr`, `ha_installs`). No traffic or page views.
+- `security` is on every public repo's entry, not just a product's first: each repo has its own settings.
 - Only public repos appear, ours or community. A channel appears only if the product has an artefact it counts.
 - A source that failed is `{ "error": "<message>" }` in place of its object (also `views` and `clones` on their
   own, e.g. without traffic access, and each tag of `release_stats`, e.g. a missing release or
@@ -136,6 +182,7 @@ Written by `hq-stats build`. What the pages show, and the interface for your own
   "components": [/* every public, unarchived product, except those on an org line */],
   "websites": [/* every product with a `website` artefact, org lines included */],
   "community": [/* from 0.2.0: community projects, never counted in the components or any total */],
+  "security": {/* from 0.5.1: every public repo's security posture, below */},
 }
 ```
 
@@ -147,6 +194,7 @@ Written by `hq-stats build`. What the pages show, and the interface for your own
 | `line`                                          | from format 2: its product line, or null                                                                                                                                                                                |
 | `family`                                        | the same as `line` (format 1's name for it); dropped at 1.0                                                                                                                                                             |
 | `repos`                                         | from format 2: its public repos; GitHub figures are summed across them                                                                                                                                                  |
+| `discussions`                                   | from 0.5.1: `{ open, unanswered, awaitingReply }` across its repos (`unanswered`: Q&A, no accepted answer; `awaitingReply`: unanswered, last spoken in by a non-maintainer), or null                                    |
 | `major`                                         | `significance = "major"`                                                                                                                                                                                                |
 | `channels`                                      | download channels with data: `hacs`, `npm`, `pypi`, `ghcr`, `releases`                                                                                                                                                  |
 | `downloads`                                     | daily series per channel. HACS, GHCR and releases are lifetime counters turned into daily figures (a gap between snapshots is spread evenly; a drop counts as zero). npm and PyPI are the registries' own daily figures |
@@ -163,6 +211,9 @@ Written by `hq-stats build`. What the pages show, and the interface for your own
 | `haVersions`                                    | Home Assistant installs by version, or null                                                                                                                                                                             |
 | `hacsVersions`                                  | `[{ version, downloads, last7 }]`: release zip downloads by tag, lifetime and last 7 days                                                                                                                               |
 | `health`                                        | from 0.4.0: its platform's rating from the latest snapshot that has one, as in the snapshot (`homeassistant`, `signalk`), or null                                                                                       |
+| `issueTypes`                                    | from 0.5.1: open issues by GitHub issue type, summed across its repos, from the latest snapshot that collected them; null with issues disabled                                                                          |
+| `issueOldest`                                   | from 0.5.2: when the oldest open issue of each type was opened, across its repos; null with issues disabled                                                                                                             |
+| `trafficSources`                                | from 0.5.2, only with `[stats] traffic_sources = true`: `{ referrers, paths }`, GitHub's 14-day top 10s, else null                                                                                                      |
 
 ### Website
 
@@ -194,3 +245,12 @@ sources only. Kept apart from `components`: nothing here is added to any of the 
 | `kpis.totals`, `kpis.stars`, `kpis.starsChange7`      | as for a component                                                                        |
 | `kpis.haInstalls`                                     | Home Assistant installs reporting today, if the project has an `ha_domain`                |
 | `stars`                                               | daily series                                                                              |
+
+### Security
+
+From 0.5.1. Every repo in the latest snapshot (so public) that isn't archived, org lines included, keyed by repo.
+
+| Field       | Meaning                                                                                                             |
+| ----------- | ------------------------------------------------------------------------------------------------------------------- |
+| `orgPolicy` | URL of the org's own security policy (its `.github` repo's), which GitHub shows on repos without one; or null       |
+| `repos`     | each repo's `security` from the latest snapshot that has one, as in the snapshot. Never alerts: those aren't public |

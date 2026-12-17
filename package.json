@@ -1,6 +1,6 @@
 {
   "name": "@rhizomatics/hq-stats",
-  "version": "0.5.1",
+  "version": "0.5.3",
   "description": "Usage stats for open source projects across the channels they publish to (PyPI, npm, GHCR, HACS, Home Assistant analytics, GitHub traffic, GoatCounter page views), with public pages for Astro/Starlight or raw JSON.",
   "keywords": [
     "analytics",
@@ -60,7 +60,7 @@
     "@astrojs/starlight": "^0.43.1",
     "astro": "^7.4.11",
     "chart.js": "^4.6.1",
-    "oxfmt": "^0.80.0",
+    "oxfmt": "^0.82.0",
     "oxlint": "^1.75.0",
     "oxlint-tsgolint": "^7.0.2001"
   },

@@ -2,7 +2,7 @@
 title: What's New
 ---
 
-# 0.5.1
+# 0.5.3
 
 ## 🐛 Fixes
 
@@ -11,17 +11,55 @@ title: What's New
   snapshots before it has one, so 0 read as no downloads next to a large total. `kpis.downloadsCounted` (new) is
   false until then.
 
+# 0.5.2
+
+## ✨ Enhancements
+
+- Collect when oldest open issue of each type was opened:
+  - `issue_oldest` on a repo's snapshot `github`, from the same
+    call as `issue_types`
+  - `issueOldest` on each component in `stats.json`, the earliest across a product's repos.
+- GitHub's top referrers and popular paths
+  - opt-in with `[stats] traffic_sources = true` (off by default: GitHub
+    shows them only to people with push access, so publishing them is each org's choice): `traffic_sources` on a
+    repo's snapshot `github`, and `trafficSources` on each component in `stats.json`, referrers summed across a
+    product's repos.
+  - Only published while it's switched on.
+
+# 0.5.1
+
+## ✨ Enhancements
+
+> These changes form part of an ongoing program to shift all data collection from the `hq` and `hq-private` instances into the `hq-stats` package, such that scripts and agents running in HQ are always running off data already collected by `hq-stats`, and API usage can be more effectively managed in one place.
+
+- Open issues by GitHub issue type
+  - Collected alongside `open_issues_and_prs`: `issue_types` on a repo's snapshot
+    entry (pull requests excluded, lower-cased, an issue with no type set as `unclassified`), and `issueTypes` on
+    each component in `stats.json`, summed across a product's repos.
+  - Null when a repo has issues disabled.
+- Security posture per public repo, from public sources only
+  - `security` on each repo's snapshot entry (private vulnerability reporting, its own SECURITY.md, CodeQL and Dependabot updates running, published advisories and the OpenSSF Scorecard score), and `security` in `stats.json`, keyed by repo with org lines included, plus the org's own policy from its `.github` repo.
+  - Never alerts: open Dependabot, code scanning and secret scanning alerts aren't public.
+- Open discussions per repo
+  - Through GitHub's GraphQL API
+  - `discussions` in a repo's snapshot `github` (number, URL, category, answered, dates, and who last spoke as their association with the repo; no titles or logins)
+  - `discussions` on each component in `stats.json`, counted as `open`, `unanswered` and `awaitingReply`.
+- List of the org's public repos, configured or not
+  - `org_repos` in the snapshot and `orgRepos` in `stats.json`, so a newrepo can be spotted. Private repos are never listed.
+
 # 0.5.0
 
 ## ✨ Enhancements
 
-- Downloads of rolling GitHub releases, whose assets are replaced on every upload so GitHub's counts restart
-  ([#6](https://github.com/rhizomatics/hq-stats/issues/6)): a `release_stats` artefact lists the releases' tags
-  (`artefacts.release_stats = { tags = [...] }`; `release_stats = [...]` on a repo in `repos.toml`). Each release
-  keeps running totals in a `download-stats.json` asset, written by its publishing workflow; `collect` reads it by
-  tag, adds the downloads since it was written, and stores the totals per file under `release_stats` in the
-  snapshot. `build` sums them into a `releases` channel ("Release downloads"). The format, with an example script,
-  is in docs/data-format.md.
+- Support for Counting Downloads of Rolling GitHub releases
+  - _i.e._ releases whose assets are replaced on every upload so GitHub's counts restart
+  - A `release_stats` artefact lists the releases' tags (`artefacts.release_stats = { tags = [...] }`; `release_stats = [...]` on a repo in `repos.toml`).
+  - Each release keeps running totals in a `download-stats.json` asset, written by its publishing workflow
+  - `collect` reads it by tag, adds the downloads since it was written, and stores the totals per file under `release_stats` in the snapshot.
+  - `build` sums them into a `releases` channel ("Release downloads").
+  - The format, with an example script, is in `docs/data-format.md`.
+  - Meets feature request [#6](https://github.com/rhizomatics/hq-stats/issues/6)
+  - Contributed by @marcelrv
 
 # 0.4.0
 

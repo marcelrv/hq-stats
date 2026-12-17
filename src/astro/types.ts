@@ -10,6 +10,7 @@ export interface Component {
   line: string | null; // from format 2
   family: string | null; // same as line; dropped at 1.0
   repos: string[]; // from format 2: its public repos
+  discussions?: { open: number; unanswered: number; awaitingReply: number } | null; // from 0.5.1
   description: string;
   url: string;
   major: boolean;
@@ -39,6 +40,9 @@ export interface Component {
   haVersions: Record<string, number> | null;
   hacsVersions: { version: string; downloads: number; last7: number | null }[];
   health?: Health | null; // from 0.4.0
+  issueTypes?: Record<string, number> | null; // from 0.5.1: open issues by GitHub issue type
+  issueOldest?: Record<string, string> | null; // from 0.5.2: when the oldest open issue of each type was opened
+  trafficSources?: { referrers: Referrer[]; paths: PopularPath[] } | null; // from 0.5.2, opt-in
 }
 
 // How a product's platform rates it (src/health.js). A source that failed is { error }.
@@ -115,4 +119,40 @@ export interface Stats {
   components: Component[];
   websites: Website[];
   community?: CommunityProject[]; // from 0.2.0
+  security?: { orgPolicy: string | null; repos: Record<string, Security> }; // from 0.5.1
+  orgRepos?: OrgRepo[] | null; // from 0.5.1
+}
+
+// A public repo's security posture, from public sources only (src/collect.js's securityPosture). Never alerts.
+export interface Security {
+  reporting: boolean; // private vulnerability reporting
+  policy: string | null; // path of its own SECURITY.md
+  codeql: boolean;
+  dependabot: boolean; // Dependabot updates running
+  advisories: number; // published security advisories
+  last_advisory: string | null;
+  scorecard: { score: number | null; date: string | null } | { error: string } | null; // OpenSSF Scorecard
+}
+
+// One of the org's public repos, configured or not (from 0.5.1).
+export interface OrgRepo {
+  name: string;
+  description: string;
+  archived: boolean;
+  fork: boolean;
+  createdAt: string | null;
+  pushedAt: string | null;
+}
+
+// GitHub's 14-day top referring sites and most viewed paths (from 0.5.2, with `[stats] traffic_sources = true`).
+export interface Referrer {
+  referrer: string;
+  count: number;
+  uniques: number;
+}
+export interface PopularPath {
+  path: string;
+  title: string;
+  count: number;
+  uniques: number;
 }

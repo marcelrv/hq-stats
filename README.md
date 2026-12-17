@@ -52,6 +52,7 @@ name = "My Org" # display name
 [stats] # optional; paths relative to this file
 data_dir = "data/stats" # snapshots (default)
 out = "data/stats.json" # the aggregate `build` writes (default: next to data_dir)
+traffic_sources = false # true also publishes GitHub's top referrers and popular paths (see below)
 
 [lines.libraries] # optional: product lines, the headings products are listed under, in display order
 name = "Libraries"
@@ -149,6 +150,10 @@ repo whose name isn't a valid slug (`.github` becomes `github`; rename it as you
   (GitHub's traffic API needs the latter). Create it under the organisation as resource owner, or your own account
   for personal repos. Locally, a logged-in `gh` CLI works too.
 - `GOATCOUNTER_TOKEN` (optional): a GoatCounter API key with **Read statistics**.
+
+GitHub shows a repo's top referrers and popular paths only to people with push access, so hq-stats leaves them
+out unless `[stats] traffic_sources = true`. They need the same **Administration: read** as the rest of the traffic
+API. Turning it off again stops `build` publishing what was collected before.
 
 ### Daily workflow
 
